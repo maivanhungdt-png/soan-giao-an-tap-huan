@@ -77,12 +77,19 @@ const pdfToBase64Images = async (file: File): Promise<string[]> => {
     alert("Thư viện xử lý PDF chưa được tải.");
     return [];
   }
+  if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
   
   const arrayBuffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
   const images: string[] = [];
+  const maxPages = Math.min(pdf.numPages, 60);
+  if (pdf.numPages > 60) {
+    alert(`File PDF có ${pdf.numPages} trang. Để tránh treo trình duyệt, hệ thống sẽ trích xuất tối đa 60 trang đầu tiên.`);
+  }
 
-  for (let i = 1; i <= pdf.numPages; i++) {
+  for (let i = 1; i <= maxPages; i++) {
     const page = await pdf.getPage(i);
     const scale = 1.5;
     const viewport = page.getViewport({ scale });
@@ -102,6 +109,7 @@ const pdfToBase64Images = async (file: File): Promise<string[]> => {
         await page.render(renderContext).promise;
         images.push(canvas.toDataURL('image/jpeg', 0.8));
     }
+    await new Promise(resolve => setTimeout(resolve, 0));
   }
   return images;
 };

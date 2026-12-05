@@ -6,6 +6,38 @@ import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham } fr
 import { imageCache } from "./imageCache";
 import { ensureFormulasAreProperLatex, convertMathImageTagsToLatex } from "../utils/mathFormatter";
 
+const withTimeout = <T,>(promise: Promise<T>, ms: number, label = "Timeout"): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(label)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+};
+
+const classifyGeminiError = (err: any) => {
+  const msg = (err?.message || (typeof err === 'string' ? err : JSON.stringify(err || ''))).toLowerCase();
+  const isFatalAuth =
+    msg.includes("denied access") ||
+    msg.includes("has been denied") ||
+    msg.includes("permission_denied") ||
+    msg.includes("api_key_invalid") ||
+    msg.includes("api key not valid") ||
+    msg.includes("invalid api key") ||
+    msg.includes("api_key_missing") ||
+    msg.includes("unauthenticated") ||
+    msg.includes("403") ||
+    msg.includes("401");
+  const isNotFound =
+    msg.includes("404") ||
+    msg.includes("not_found") ||
+    msg.includes("not found") ||
+    msg.includes("unsupported") ||
+    msg.includes("is not found");
+  return { isFatalAuth, isNotFound, msg };
+};
+
 /**
  * Chuyển đổi các hình ảnh công thức toán học / phân số trong tài liệu sang mã LaTeX chuẩn $...$ bằng Gemini Vision
  */
@@ -98,12 +130,11 @@ QUY TẮC BẮT BUỘC:
 7. CHỈ TRẢ VỀ mã LaTeX đặt trong $...$, KHÔNG có bất kỳ lời giải thích nào, KHÔNG markdown bọc ngoài ngoài $.
 8. Nếu ảnh hoàn toàn KHÔNG PHẢI công thức toán học (mà là hình học trực quan, sơ đồ, ảnh chụp thực tế), chỉ trả về đúng chữ: NOT_MATH.`;
 
-      const visionModels = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+      const visionModels = ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash"];
       let resText = "";
 
       for (const vModel of visionModels) {
         try {
-          const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 8000));
           const fetchPromise = ai.models.generateContent({
             model: vModel,
             contents: [
@@ -111,10 +142,13 @@ QUY TẮC BẮT BUỘC:
               { inlineData: { data: b64, mimeType } }
             ]
           });
-          const response: any = await Promise.race([fetchPromise, timeoutPromise]);
+          const response: any = await withTimeout(fetchPromise, 8000, "OCR Timeout");
           resText = (response && response.text) ? response.text.trim() : "";
           if (resText) break;
         } catch (mErr) {
+          if (classifyGeminiError(mErr).isFatalAuth) {
+            throw mErr;
+          }
           // Thử model tiếp theo
         }
       }
@@ -231,12 +265,11 @@ export const generateNLSLessonPlan = async (
 
   // Cấu hình danh sách Model Google Gemini chính thức có hỗ trợ rộng rãi
   const models = [
-    "gemini-3.6-flash",
-    "gemini-3.5-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-3.7-flash",
     "gemini-2.5-flash",
     "gemini-2.0-flash",
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
+    "gemini-2.0-flash-lite",
     "gemini-1.5-flash"
   ];
   
@@ -638,10 +671,14 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
           tocParts.push({ inlineData: { data, mimeType } });
       });
 
-      const tocResponse = await ai.models.generateContent({
-        model: "gemini-3.6-flash",
-        contents: tocParts
-      });
+      const tocResponse = await withTimeout(
+        ai.models.generateContent({
+          model: "gemini-2.0-flash",
+          contents: tocParts
+        }),
+        25000,
+        "TOC Timeout"
+      );
 
       if (tocResponse && tocResponse.text) {
         const textResp = tocResponse.text.trim().replace(/```json/gi, '').replace(/```/g, '');
@@ -705,15 +742,38 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
     }
   };
 
+  let lastProgressEmit = 0;
+  let pendingProgressTimer: ReturnType<typeof setTimeout> | undefined;
+  const emitProgress = (previewText: string, force = false) => {
+    if (!onProgress) return;
+    const now = Date.now();
+    if (force || now - lastProgressEmit >= 200) {
+      if (pendingProgressTimer !== undefined) {
+        clearTimeout(pendingProgressTimer);
+        pendingProgressTimer = undefined;
+      }
+      lastProgressEmit = now;
+      onProgress(previewText);
+    } else if (pendingProgressTimer === undefined) {
+      pendingProgressTimer = setTimeout(() => {
+        pendingProgressTimer = undefined;
+        lastProgressEmit = Date.now();
+        onProgress(previewText);
+      }, 200);
+    }
+  };
+
   const callModel = async (modelId: string) => {
     await setupContextCache(ai, modelId);
     
     const requestConfig: any = {
-       temperature: 0.2,
-       thinkingConfig: {
-         thinkingBudget: 0
-       }
+       temperature: 0.2
     };
+    if (modelId.includes("2.5") || modelId.includes("3.")) {
+      requestConfig.thinkingConfig = {
+        thinkingBudget: 0
+      };
+    }
     
     if (cachedContentName) {
        requestConfig.cachedContent = cachedContentName;
@@ -721,25 +781,52 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
        requestConfig.systemInstruction = SYSTEM_INSTRUCTION;
     }
 
-    const responseStream = await ai.models.generateContentStream({
-      model: modelId,
-      config: requestConfig,
-      contents: cachedContentName 
-        ? "Xin hãy tạo giáo án phối hợp tối ưu hóa năng lực theo thông tin đã set ở Cache." 
-        : parts,
-    });
-    
     let text = "";
-    for await (const chunk of responseStream) {
-        if (chunk.text) {
+    try {
+      const responseStream = await withTimeout(
+        ai.models.generateContentStream({
+          model: modelId,
+          config: requestConfig,
+          contents: cachedContentName 
+            ? "Xin hãy tạo giáo án phối hợp tối ưu hóa năng lực theo thông tin đã set ở Cache." 
+            : parts,
+        }),
+        25000,
+        `Kết nối streaming tới ${modelId} quá thời gian (25s).`
+      );
+      
+      const iterator = responseStream[Symbol.asyncIterator]();
+      while (true) {
+        const nextStep = await withTimeout(
+          iterator.next(),
+          30000,
+          `Phản hồi streaming từ ${modelId} bị gián đoạn quá lâu (30s).`
+        );
+        if (nextStep.done) break;
+        const chunk = nextStep.value;
+        if (chunk?.text) {
             text += chunk.text;
             if (onProgress) {
-                // Xoá dấu "- " thừa trước các đề mục có đánh số/chữ (vd: - 1. or - a. or - III.)
                 let previewText = text.replace(/^[ \t]*-[ \t]+([a-zA-Z]+\.|[0-9]+\.|[a-zA-Z]+\))/gmi, '$1');
-                previewText = ensureFormulasAreProperLatex(previewText);
-                onProgress(previewText);
+                emitProgress(previewText);
             }
         }
+      }
+    } catch (streamErr) {
+      if (pendingProgressTimer !== undefined) {
+        clearTimeout(pendingProgressTimer);
+        pendingProgressTimer = undefined;
+      }
+      const { isFatalAuth, isNotFound } = classifyGeminiError(streamErr);
+      if (isFatalAuth || isNotFound || text.trim().length <= 800) {
+        throw streamErr;
+      }
+      console.warn(`[Stream] Model ${modelId} dừng giữa chừng nhưng đã nhận ${text.length} ký tự, sử dụng kết quả hiện có.`);
+    } finally {
+      if (pendingProgressTimer !== undefined) {
+        clearTimeout(pendingProgressTimer);
+        pendingProgressTimer = undefined;
+      }
     }
 
     text = text.replace(/^[ \t]*-[ \t]+([a-zA-Z]+\.|[0-9]+\.|[a-zA-Z]+\))/gmi, '$1');
@@ -821,6 +908,7 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
 
   try {
     let lastError: any = null;
+    let non404Failures = 0;
     
     for (const modelId of models) {
         try {
@@ -831,6 +919,16 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
         } catch (error: any) {
             console.warn(`Model ${modelId} gặp sự cố hoặc không khả dụng.`, error);
             lastError = error;
+            const { isFatalAuth, isNotFound } = classifyGeminiError(error);
+            if (isFatalAuth) {
+              break;
+            }
+            if (!isNotFound) {
+              non404Failures++;
+              if (non404Failures >= 3) {
+                break;
+              }
+            }
         }
     }
 

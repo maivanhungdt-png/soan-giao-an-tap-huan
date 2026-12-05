@@ -55,25 +55,40 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     setTestMessage('Đang kết nối thử nghiệm với Google AI...');
 
     const candidateModels = [
-      'gemini-3.6-flash',
-      'gemini-3.5-flash',
-      'gemini-3.5-flash-lite',
-      'gemini-3.7-flash',
       'gemini-2.5-flash',
-      'gemini-2.0-flash'
+      'gemini-2.0-flash',
+      'gemini-flash-latest',
+      'gemini-flash-lite-latest',
+      'gemini-2.0-flash-lite',
+      'gemini-1.5-flash'
     ];
     let lastErr: any = null;
     let successfulModel = '';
+
+    const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
+        promise,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Kết nối kiểm tra API Key quá thời gian (8s).')), ms);
+        })
+      ]).finally(() => {
+        if (timer !== undefined) clearTimeout(timer);
+      });
+    };
 
     try {
       const ai = new GoogleGenAI({ apiKey: trimmed });
       
       for (const m of candidateModels) {
         try {
-          const response = await ai.models.generateContent({
-            model: m,
-            contents: 'Xin chào, vui lòng phản hồi đúng chữ "OK".'
-          });
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model: m,
+              contents: 'Xin chào, vui lòng phản hồi đúng chữ "OK".'
+            }),
+            8000
+          );
 
           if (response && response.text) {
             successfulModel = m;
@@ -82,6 +97,10 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         } catch (mErr: any) {
           lastErr = mErr;
           console.warn(`Test model ${m} failed:`, mErr);
+          const mStr = (mErr?.message || JSON.stringify(mErr || '')).toLowerCase();
+          if (mStr.includes('api_key_invalid') || mStr.includes('invalid') || mStr.includes('denied') || mStr.includes('403') || mStr.includes('401')) {
+            break;
+          }
         }
       }
 

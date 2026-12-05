@@ -8,6 +8,7 @@ export enum Subject {
   GD_THE_CHAT = "Giáo dục thể chất",
   NGHE_THUAT = "Nghệ thuật",
   TIN_HOC = "Tin học",
+  TRI_TUE_NHAN_TAO_AI = "Trí tuệ nhân tạo AI",
   CONG_NGHE = "Công nghệ",
   
   // Tiểu học

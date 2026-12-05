@@ -270,14 +270,22 @@ export const activateLicenseKey = async (
       timestamp: new Date().toISOString()
     };
 
-    // Google Apps Script Web App redirect: fetch with redirect follow
-    const response = await fetch(gasUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8' // Tránh CORS preflight issues với Apps Script
-      },
-      body: JSON.stringify(payload)
-    });
+    // Google Apps Script Web App redirect: fetch with redirect follow & timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    let response: Response;
+    try {
+      response = await fetch(gasUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8' // Tránh CORS preflight issues với Apps Script
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const result = await response.json();
 
@@ -331,7 +339,14 @@ export const verifyLicenseWithServer = async (): Promise<LicenseInfo> => {
     url.searchParams.set('key', current.key);
     url.searchParams.set('deviceId', current.deviceId);
 
-    const res = await fetch(url.toString(), { method: 'GET' });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    let res: Response;
+    try {
+      res = await fetch(url.toString(), { method: 'GET', signal: controller.signal });
+    } finally {
+      clearTimeout(timeoutId);
+    }
     const data = await res.json();
 
     if (data && data.success) {

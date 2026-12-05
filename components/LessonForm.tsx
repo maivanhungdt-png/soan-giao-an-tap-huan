@@ -11,17 +11,17 @@ interface LessonFormProps {
 const SUBJECTS_BY_LEVEL = {
   primary: [
     'Toán', 'Tiếng Việt', 'Ngoại ngữ 1', 'Giáo dục lối sống', 'Đạo đức',
-    'Tự nhiên và Xã hội', 'Lịch sử và Địa lý', 'Khoa học', 'Tin học và Công nghệ',
+    'Tự nhiên và Xã hội', 'Lịch sử và Địa lý', 'Khoa học', 'Tin học và Công nghệ', 'Trí tuệ nhân tạo AI',
     'Giáo dục thể chất', 'Nghệ thuật', 'Tiếng dân tộc thiểu số', 'Hoạt động trải nghiệm/hướng nghiệp', 'Khác'
   ],
   secondary: [
     'Toán', 'Ngữ văn', 'Ngoại ngữ 1', 'Khoa học tự nhiên', 'Lịch sử và Địa lý',
-    'Giáo dục công dân', 'Tin học', 'Công nghệ', 'Giáo dục thể chất', 'Nghệ thuật',
+    'Giáo dục công dân', 'Tin học', 'Trí tuệ nhân tạo AI', 'Công nghệ', 'Giáo dục thể chất', 'Nghệ thuật',
     'Tiếng dân tộc thiểu số', 'Ngoại ngữ 2', 'Hoạt động trải nghiệm/hướng nghiệp', 'Khác'
   ],
   highschool: [
     'Toán', 'Ngữ văn', 'Ngoại ngữ 1', 'Vật lý', 'Hóa học', 'Sinh học',
-    'Lịch sử', 'Địa lý', 'Giáo dục kinh tế và pháp luật', 'Tin học', 'Công nghệ',
+    'Lịch sử', 'Địa lý', 'Giáo dục kinh tế và pháp luật', 'Tin học', 'Trí tuệ nhân tạo AI', 'Công nghệ',
     'Giáo dục thể chất', 'Giáo dục quốc phòng và an ninh',
     'Nghệ thuật', 'Tiếng dân tộc thiểu số', 'Ngoại ngữ 2', 'Hoạt động trải nghiệm/hướng nghiệp', 'Khác'
   ]

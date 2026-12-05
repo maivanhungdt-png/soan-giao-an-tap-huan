@@ -996,10 +996,11 @@ const ContentInput: React.FC<ContentInputProps> = ({
 
             try {
                 const img = new Image();
-                img.src = rep.dataUrl;
-                await new Promise((resolve) => {
-                    img.onload = resolve;
-                    img.onerror = resolve;
+                await new Promise<void>((resolve) => {
+                    const timer = setTimeout(resolve, 1500);
+                    img.onload = () => { clearTimeout(timer); resolve(); };
+                    img.onerror = () => { clearTimeout(timer); resolve(); };
+                    img.src = rep.dataUrl;
                 });
 
                 const originalWidth = img.naturalWidth || 0;
@@ -1152,8 +1153,12 @@ const ContentInput: React.FC<ContentInputProps> = ({
                 let isFormula = false;
                 try {
                     const img = new Image();
-                    img.src = zImg.dataUrl;
-                    await new Promise(r => { img.onload = r; img.onerror = r; });
+                    await new Promise<void>(r => {
+                        const timer = setTimeout(r, 1500);
+                        img.onload = () => { clearTimeout(timer); r(); };
+                        img.onerror = () => { clearTimeout(timer); r(); };
+                        img.src = zImg.dataUrl;
+                    });
                     const natW = img.naturalWidth || 0;
                     const natH = img.naturalHeight || 0;
                     if (natH > 0 && natH <= 95 && natW <= 650) {
@@ -1210,6 +1215,9 @@ const ContentInput: React.FC<ContentInputProps> = ({
 
   const extractTextFromPDF = async (arrayBuffer: ArrayBuffer): Promise<string> => {
     if (typeof pdfjsLib === 'undefined') return "";
+    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
     let fullText = "";
     for (let i = 1; i <= pdf.numPages; i++) {
