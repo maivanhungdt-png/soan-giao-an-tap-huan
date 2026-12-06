@@ -34,7 +34,7 @@ import { imageCache, lookupCachedImage } from '../services/imageCache';
 import { EducationalImageRenderer } from './EducationalImageRenderer';
 import { detectDiagramType, generateEducationalDiagramSvg, convertSvgToPngDataUrl } from '../utils/diagramGenerator';
 import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham } from '../utils/tableFormatter';
-import { repairRacToFrac, autoConvertPlainTextToLatex, convertMathImageTagsToLatex, ensureFormulasAreProperLatex } from '../utils/mathFormatter';
+import { repairRacToFrac, autoConvertPlainTextToLatex, convertMathImageTagsToLatex, ensureFormulasAreProperLatex, ensureSpaceAroundMath } from '../utils/mathFormatter';
 
 interface ResultDisplayProps {
   result: string | null;
@@ -858,12 +858,12 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
       // Pre-process: Clean up stray MathType artifacts, normalize math formula spacing, and collapse multi-line HTML tables
       let preProcessedResult = safeResult
         .replace(/\$?\s*EMBED\s+Equation(?:\.DSMT4|\.3|\.2|\b[^\s<"]*)\s*\$?|\[CÔNG_THỨC_TOÁN:\s*MathType\]/gi, '')
-        .replace(/\$\s+([^$\n\r]+?)\s+\$/g, (_m, g) => `$${g}$`)
         .replace(/\\\[([\s\S]*?)\\\]/g, (match, content) => `$$${content.trim()}$$`)
         .replace(/\\\(([\s\S]*?)\\\)/g, (match, content) => `$${content.trim()}$`)
         .replace(/\[MATH:\s*([\s\S]*?)\]/g, (match, content) => `$${content.trim()}$`);
 
       preProcessedResult = repairRacToFrac(preProcessedResult);
+      preProcessedResult = ensureSpaceAroundMath(preProcessedResult);
       preProcessedResult = preProcessedResult.replace(/<table[\s\S]*?<\/table>/gi, match => match.replace(/\r?\n/g, ' '));
 
       // Tự động kiểm tra và bảo tồn tất cả hình vẽ gốc từ imageCache vào bảng giáo án nếu chưa được gắn thẻ
@@ -1368,7 +1368,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     html = html.replace(/\\\[([\s\S]*?)\\\]/g, (match, content) => `$$${content.trim()}$$`);
     html = html.replace(/\\\(([\s\S]*?)\\\)/g, (match, content) => `$${content.trim()}$`);
     html = html.replace(/\[MATH:\s*([\s\S]*?)\]/g, (match, content) => `$${content.trim()}$`);
-    html = html.replace(/\$\s+([^$\n\r]+?)\s+\$/g, (_m, g) => `$${g}$`);
+    html = ensureSpaceAroundMath(html);
 
     // Render KaTeX block math $$...$$ directly into HTML for 100% crisp formulas
     html = html.replace(/\$\$([\s\S]*?)\$\$/g, (match, expr) => {

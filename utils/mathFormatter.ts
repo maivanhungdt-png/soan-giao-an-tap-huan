@@ -185,7 +185,7 @@ export const autoConvertPlainTextToLatex = (text: string): string => {
 
     // Bước 3: Tự động bọc \frac{...}{...} hoặc \sqrt{...} đơn lẻ chưa được bọc $...$
     cur = transformNonLatex(cur, (t) => {
-      return t.replace(/(?:^|(?<=[\s(]))(-?\\(?:frac\{[^}]+\}\{[^}]+\}|sqrt(?:\\[[^\\]]*\\])?\{[^}]+\}))(?=$|[\\s),.:;!?])/g, (_m, p1) => ` $${p1}$ `);
+      return t.replace(/(?:^|(?<=[\s(]))(-?\\(?:frac\{[^}]+\}\{[^}]+\}|sqrt(?:\[[^\]]*\])?\{[^}]+\}))(?=$|[\s),.:;!?])/g, (_m, p1) => ` $${p1}$ `);
     });
 
     // Bước 4: Tự động bọc phân số đơn lẻ dạng text thô còn sót: "1/2", "- 3/4", "-3/4"
@@ -236,6 +236,41 @@ export const autoConvertPlainTextToLatex = (text: string): string => {
 };
 
 /**
+ * Đảm bảo khoảng trắng bên ngoài $...$ / $$...$$ và chỉ trim khoảng trắng bên trong mỗi cặp $...$
+ * (KHÔNG BAO GIỜ ghép nhầm văn bản giữa 2 công thức trên cùng một dòng)
+ */
+export const ensureSpaceAroundMath = (text: string): string => {
+  if (!text) return "";
+  const tokens = text.split(/(\$\$[\s\S]+?\$\$|\$[^\$\n\r]+?\$)/g);
+  for (let i = 0; i < tokens.length; i++) {
+    if (i % 2 === 1) {
+      if (tokens[i].startsWith('$$') && tokens[i].endsWith('$$')) {
+        const inner = tokens[i].slice(2, -2).trim();
+        tokens[i] = inner ? `$$${inner}$$` : '';
+      } else if (tokens[i].startsWith('$') && tokens[i].endsWith('$')) {
+        const inner = tokens[i].slice(1, -1).trim();
+        tokens[i] = inner ? `$${inner}$` : '';
+      }
+      if (tokens[i]) {
+        const prev = tokens[i - 1] || '';
+        const next = tokens[i + 1] || '';
+        if (/[a-zA-Z0-9À-ỹ\)]$/.test(prev)) {
+          tokens[i - 1] = `${prev} `;
+        }
+        if (/^[a-zA-Z0-9À-ỹ\(]/.test(next)) {
+          tokens[i + 1] = ` ${next}`;
+        } else if (next === '' && i + 2 < tokens.length && tokens[i + 2]) {
+          tokens[i + 1] = ' ';
+        }
+      }
+    } else if (tokens[i]) {
+      tokens[i] = tokens[i].replace(/([à-ỹÀ-Ỹ][a-zA-Z]{0,2}?)([xyzabtuv]\^[0-9a-zA-Z{}]+|\d+[xyzabtuv]\b)/g, '$1 $2');
+    }
+  }
+  return tokens.join('');
+};
+
+/**
  * Hàm toàn diện chuẩn hóa toàn bộ công thức toán học trong kết quả đầu ra
  * Chuyển đổi 100% hình ảnh/placeholder công thức sang chuỗi LaTeX chuẩn, đồng bộ văn bản giáo án
  */
@@ -256,19 +291,25 @@ export const ensureFormulasAreProperLatex = (text: string, customCache?: Record<
   // 4. Tự động bọc và chuẩn hóa biểu thức text thô sang LaTeX
   processed = autoConvertPlainTextToLatex(processed);
 
-  // 5. Chuẩn hóa các dấu $ liên tiếp hoặc rỗng
-  processed = processed.replace(/\$\s*\$/g, '');
-  processed = processed.replace(/\$\s+([^$\n\r]+?)\s+\$/g, (_m, g) => `$${g}$`);
-  // Chuẩn hóa dấu sao nhân * thành \cdot trong công thức LaTeX
-  processed = processed.replace(/\$([^$\n\r]+?)\$/g, (_match, body) => {
-    let b = body;
-    b = b.replace(/\s*\*\s*/g, ' \\cdot ');
-    b = b.replace(/\s*([+\-=])\s*/g, ' $1 ');
-    b = b.replace(/-\s*\\frac/g, '-\\frac');
-    b = b.replace(/=\s*-\s*/g, '= -');
-    b = b.replace(/\s+/g, ' ').trim();
-    return `$${b}$`;
-  });
+  // 5. Chuẩn hóa công thức LaTeX theo từng cặp delimiter hợp lệ (không làm dính chữ giữa 2 công thức)
+  const tokens = processed.split(/(\$\$[\s\S]+?\$\$|\$[^\$\n\r]+?\$)/g);
+  for (let i = 0; i < tokens.length; i++) {
+    if (i % 2 === 1) {
+      if (tokens[i].startsWith('$$') && tokens[i].endsWith('$$')) {
+        const inner = tokens[i].slice(2, -2).trim();
+        tokens[i] = inner ? `$$${inner}$$` : '';
+      } else if (tokens[i].startsWith('$') && tokens[i].endsWith('$')) {
+        let b = tokens[i].slice(1, -1);
+        b = b.replace(/\s*\*\s*/g, ' \\cdot ');
+        b = b.replace(/\s*([+\-=])\s*/g, ' $1 ');
+        b = b.replace(/-\s*\\frac/g, '-\\frac');
+        b = b.replace(/=\s*-\s*/g, '= -');
+        b = b.replace(/\s+/g, ' ').trim();
+        tokens[i] = b ? `$${b}$` : '';
+      }
+    }
+  }
+  processed = ensureSpaceAroundMath(tokens.join(''));
 
   return processed;
 };
