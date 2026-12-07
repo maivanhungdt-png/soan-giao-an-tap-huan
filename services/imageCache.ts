@@ -39,11 +39,39 @@ const isValidEducationalImage = (item: CachedImage | null | undefined): boolean 
   if (!item || !item.dataUrl) return false;
   if (item.isMathFormula) return false;
   if (item.id && (item.id.startsWith('CONG_THUC') || item.id.startsWith('MATH_'))) return false;
-  if (item.dataUrl.startsWith('data:image/svg')) return false; // Không dùng svg do AI bịa
-  // Ảnh công thức toán inline/block MathType hoặc phân số dạng ảnh (chiều cao <= 90px hoặc icon rác)
-  if (item.originalHeight && item.originalHeight <= 90 && (item.originalWidth || 0) <= 600) return false; 
-  if (item.originalWidth && item.originalHeight && item.originalWidth < 70 && item.originalHeight < 70) return false; // Icon rác
+  if (item.dataUrl.startsWith('data:image/svg') && !(item.id && item.id.startsWith('HINHANHGOC_'))) return false;
+  // Ảnh công thức toán inline MathType nhỏ hoặc icon rác
+  if (item.originalHeight && item.originalHeight < 55) return false;
+  if (item.originalWidth && item.originalHeight && item.originalWidth < 60 && item.originalHeight < 60) return false;
   return true;
+};
+
+export const getUniqueValidEducationalImages = (): { key: string; num: number | null; tag: string; item: CachedImage }[] => {
+  const globalCache = (typeof window !== 'undefined' && window.__globalImageCache) ? window.__globalImageCache : {};
+  const activeCache = { ...globalCache, ...imageCache };
+  const result: { key: string; num: number | null; tag: string; item: CachedImage }[] = [];
+  const seenUrls = new Set<string>();
+
+  const sortedKeys = Object.keys(activeCache).sort((a, b) => {
+    const aCanon = /^HINHANHGOC_\d+$/i.test(a) ? 0 : 1;
+    const bCanon = /^HINHANHGOC_\d+$/i.test(b) ? 0 : 1;
+    if (aCanon !== bCanon) return aCanon - bCanon;
+    const aNum = parseInt((a.match(/\d+/) || ['9999'])[0], 10);
+    const bNum = parseInt((b.match(/\d+/) || ['9999'])[0], 10);
+    return aNum - bNum;
+  });
+
+  for (const k of sortedKeys) {
+    const item = activeCache[k];
+    if (!isValidEducationalImage(item) || seenUrls.has(item.dataUrl)) continue;
+    seenUrls.add(item.dataUrl);
+    const numMatch = (item.id || k).match(/\d+/);
+    const num = numMatch ? parseInt(numMatch[0], 10) : null;
+    const tag = num !== null ? `[HINHANHGOC_${num}]` : `[${item.id || k}]`;
+    result.push({ key: k, num, tag, item });
+  }
+
+  return result;
 };
 
 export const lookupCachedImage = (tagOrId: string): CachedImage | null => {
@@ -116,6 +144,13 @@ export const lookupCachedImage = (tagOrId: string): CachedImage | null => {
       `SGK${num}`,
       `HINH_${num}`,
       `HINH${num}`,
+      `BIỂU_ĐỒ_${num}`,
+      `BIEU_DO_${num}`,
+      `ĐỒ_THỊ_${num}`,
+      `DO_THI_${num}`,
+      `SƠ_ĐỒ_${num}`,
+      `SO_DO_${num}`,
+      `TRANH_${num}`,
       num,
       `image${num}.png`,
       `image${num}.jpeg`,

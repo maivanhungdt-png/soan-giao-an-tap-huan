@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Download, CheckCircle, FileText, ChevronDown, ChevronUp, Sparkles, RotateCcw } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
@@ -30,7 +30,7 @@ import {
   ImageRun
 } from 'docx';
 import FileSaver from 'file-saver';
-import { imageCache, lookupCachedImage } from '../services/imageCache';
+import { imageCache, lookupCachedImage, getUniqueValidEducationalImages } from '../services/imageCache';
 import { EducationalImageRenderer } from './EducationalImageRenderer';
 import { detectDiagramType, generateEducationalDiagramSvg, convertSvgToPngDataUrl } from '../utils/diagramGenerator';
 import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham } from '../utils/tableFormatter';
@@ -325,7 +325,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                      return;
                  }
                  
-                 let isImgTag = (part.startsWith('[') && part.endsWith(']') && /(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|Hình|Ảnh|Sơ\s*đồ|Hinh|Anh|So\s*do)/i.test(part)) ||
+                 let isImgTag = (part.startsWith('[') && part.endsWith(']') && /(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh|Sơ\s*đồ|Hinh|Anh|So\s*do)/i.test(part)) ||
                                   (part.startsWith('![') && part.includes(')'));
 
                  // Tuyệt đối không coi công thức toán học, phân số, MathType là thẻ ảnh
@@ -334,15 +334,16 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                  }
 
                  if (isImgTag) {
+                     const mdMatch = part.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
                      const cleanPart = part.replace(/^[*_~`#\s]+|[*_~`#\s:.\-]+$/g, '');
-                     const rawId = cleanPart.replace(/^!\[|^\[|\]$|\)$/g, '').trim();
+                     const rawId = (mdMatch ? mdMatch[2] : cleanPart.replace(/^!\[|^\[|\]$|\)$/g, '')).trim();
                      console.log("[DOCX Render] Trying to embed image tag:", rawId);
                      
-                     const numMatch = cleanPart.match(/\d+/);
+                     const numMatch = (mdMatch ? `${mdMatch[1]} ${mdMatch[2]}` : cleanPart).match(/\d+/);
                      const num = numMatch ? numMatch[0] : '1';
-                     const cachedImg = lookupCachedImage(cleanPart) || lookupCachedImage(`HINHANHGOC_${num}`) || lookupCachedImage(num);
+                     const cachedImg = (mdMatch ? (lookupCachedImage(mdMatch[2]) || lookupCachedImage(mdMatch[1])) : null) || lookupCachedImage(cleanPart) || lookupCachedImage(`HINHANHGOC_${num}`) || lookupCachedImage(num);
 
-                     if (cachedImg?.isMathFormula || cachedImg?.latex || (cachedImg?.originalHeight && cachedImg.originalHeight <= 95 && (cachedImg.originalWidth || 0) <= 650) || /CONG_THUC|MATH/i.test(cleanPart)) {
+                     if (cachedImg?.isMathFormula || cachedImg?.latex || /CONG_THUC|MATH/i.test(cleanPart)) {
                           const formulaText = cachedImg?.latex || "";
                           if (formulaText) {
                               const omml = parseLatexToDocxMath(formulaText, { size: styles.size || 28, color: styles.color });
@@ -421,7 +422,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
   const parseTextWithFormatting = (text: string, inheritedStyles: any = {}): any[] => {
     const runs: any[] = [];
     // Prioritize Image tags and HTML tags OVER markdown to prevent `_` or `*` from breaking image tags or tag pairs.
-    const regex = /(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$|<span\s+[^>]*style="[^"]*color:\s*(?:red|#ff0000|#f00|#FF0000)[^"]*"[^>]*>[\s\S]*?<\/span>|<span\s+style="color:\s*red;?">[\s\S]*?<\/span>|<font\s+[^>]*color="?(?:red|#ff0000|#f00|#FF0000)"?[^>]*>[\s\S]*?<\/font>|<font\s+color="red">[\s\S]*?<\/font>|<span\s+[^>]*style="[^"]*color:\s*blue;?"[^>]*>[\s\S]*?<\/span>|<font\s+[^>]*color="blue"[^>]*>[\s\S]*?<\/font>|<sub\s*>[\s\S]*?<\/sub\s*>|<sup\s*>[\s\S]*?<\/sup\s*>|\*\*[^\*\n\r]+\*\*|\*[^\*\n\r]+\*|_[^_\n]+_)/gi;
+    const regex = /(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh\s*ảnh|Tranh\s*vẽ|Tranh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$|<span\s+[^>]*style="[^"]*color:\s*(?:red|#ff0000|#f00|#FF0000)[^"]*"[^>]*>[\s\S]*?<\/span>|<span\s+style="color:\s*red;?">[\s\S]*?<\/span>|<font\s+[^>]*color="?(?:red|#ff0000|#f00|#FF0000)"?[^>]*>[\s\S]*?<\/font>|<font\s+color="red">[\s\S]*?<\/font>|<span\s+[^>]*style="[^"]*color:\s*blue;?"[^>]*>[\s\S]*?<\/span>|<font\s+[^>]*color="blue"[^>]*>[\s\S]*?<\/font>|<sub\s*>[\s\S]*?<\/sub\s*>|<sup\s*>[\s\S]*?<\/sup\s*>|\*\*[^\*\n\r]+\*\*|\*[^\*\n\r]+\*|_[^_\n]+_)/gi;
     const parts = text.split(regex);
 
     parts.forEach(part => {
@@ -444,7 +445,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
         }
 
         // 1. If it is an image tag, render it directly as an image without breaking into italics
-        if ((part.startsWith('[') && part.endsWith(']') && /(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|Hình|Ảnh|Sơ\s*đồ|Hinh|Anh)/i.test(part)) ||
+        if ((part.startsWith('[') && part.endsWith(']') && /(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh|Sơ\s*đồ|Hinh|Anh)/i.test(part)) ||
             (part.startsWith('![') && part.includes(')'))) {
             runs.push(...createTextRuns(part, matchStyles));
             return;
@@ -856,10 +857,11 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     setIsGeneratingDoc(true);
 
     try {
-      // Pre-convert any SVG data in imageCache to PNG DataURLs for DOCX ImageRun compatibility
+      // Pre-convert any SVG or WebP data in imageCache to PNG DataURLs for DOCX ImageRun compatibility
       for (const key of Object.keys(imageCache)) {
         const item = imageCache[key];
-        if (item && item.dataUrl && (item.dataUrl.startsWith('data:image/svg+xml') || item.dataUrl.includes('<svg'))) {
+        if (!item || !item.dataUrl) continue;
+        if (item.dataUrl.startsWith('data:image/svg+xml') || item.dataUrl.includes('<svg')) {
           try {
             const rawSvg = item.dataUrl.startsWith('data:image/svg+xml')
               ? decodeURIComponent(item.dataUrl.replace(/^data:image\/svg\+xml;[^,]*,/, ''))
@@ -868,6 +870,29 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
             item.dataUrl = pngUrl;
           } catch (e) {
             console.warn("Could not pre-convert SVG to PNG for docx:", e);
+          }
+        } else if (/^data:image\/(?:webp|bmp)\b/i.test(item.dataUrl) && typeof document !== 'undefined') {
+          try {
+            const pngUrl = await new Promise<string>((resolve) => {
+              const img = new Image();
+              img.onload = () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = img.naturalWidth || 400;
+                canvas.height = img.naturalHeight || 280;
+                const ctx = canvas.getContext('2d');
+                if (ctx) {
+                  ctx.drawImage(img, 0, 0);
+                  resolve(canvas.toDataURL('image/png'));
+                } else {
+                  resolve(item.dataUrl);
+                }
+              };
+              img.onerror = () => resolve(item.dataUrl);
+              img.src = item.dataUrl;
+            });
+            item.dataUrl = pngUrl;
+          } catch {
+            // keep original
           }
         }
       }
@@ -883,39 +908,37 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
       preProcessedResult = ensureSpaceAroundMath(preProcessedResult);
       preProcessedResult = preProcessedResult.replace(/<table[\s\S]*?<\/table>/gi, match => match.replace(/\r?\n/g, ' '));
 
-      // Tự động kiểm tra và bảo tồn tất cả hình vẽ gốc từ imageCache vào bảng giáo án nếu chưa được gắn thẻ
-      const cachedKeys = Object.keys(imageCache);
-      const educationalImages: string[] = [];
-      const seenUrls = new Set<string>();
+      // Tự động kiểm tra và bảo tồn TẤT CẢ hình vẽ, tranh, biểu đồ gốc còn thiếu vào CỘT 2 (Sản phẩm)
+      const validEduImages = getUniqueValidEducationalImages();
+      const missingEducationalImages = validEduImages
+        .filter(({ num, tag }) => {
+          if (preProcessedResult.includes(tag)) return false;
+          if (num !== null) {
+            const numTagRe = new RegExp(`\\[(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|SƠ_ĐỒ|SO_DO|TRANH)[_\\s#:.-]*${num}\\b`, 'i');
+            if (numTagRe.test(preProcessedResult)) return false;
+          }
+          return true;
+        })
+        .map(v => v.tag);
 
-      cachedKeys.forEach(k => {
-        const item = imageCache[k];
-        const isFormula = !item || !item.dataUrl || item.isMathFormula || 
-          (item.originalHeight && item.originalHeight <= 85 && (item.originalWidth || 0) <= 550) ||
-          (item.originalWidth && item.originalHeight && item.originalWidth < 70 && item.originalHeight < 70);
-        if (!isFormula && !seenUrls.has(item.dataUrl)) {
-          seenUrls.add(item.dataUrl);
-          const numMatch = k.match(/\d+/);
-          const tag = numMatch ? `[HINHANHGOC_${numMatch[0]}]` : `[${k}]`;
-          educationalImages.push(tag);
-        }
-      });
+      if (missingEducationalImages.length > 0) {
+        console.log("[DOCX Export] Tự động chèn hình vẽ/biểu đồ gốc vào ô Sản phẩm của Bảng 2 cột:", missingEducationalImages);
+        const imgTagsInCell = missingEducationalImages.map(t => `<br>${t}<br>`).join(' ');
 
-      if (educationalImages.length > 0 && !preProcessedResult.includes('[HINHANHGOC_') && !preProcessedResult.includes('[HÌNH_VẼ_GỐC_') && !preProcessedResult.includes('[HÌNH VẼ GỐC')) {
-        console.log("[DOCX Export] Tự động chèn hình vẽ học liệu gốc vào ô Sản phẩm của Bảng 2 cột:", educationalImages);
-        const imgTagsInCell = educationalImages.map(t => `<br>${t}<br>`).join(' ');
-        
-        // 1. Chèn vào Cột 2 (Sản phẩm) của Bảng 2 cột đầu tiên
         let inserted = false;
-        preProcessedResult = preProcessedResult.replace(/(\|\s*:---+\s*\|\s*:---+\s*\|\s*\r?\n\|[^\n|]+\|)([^|\n]+)(\|)/i, (match, prefix, col2Content, closingPipe) => {
+        preProcessedResult = preProcessedResult.replace(/(\|\s*:---+\s*\|\s*:---+\s*\|\s*\r?\n\|[^|\n]+\|)([^|\n]*)(\|)/i, (match, prefix, col2Content, closingPipe) => {
           inserted = true;
           return `${prefix} ${imgTagsInCell} ${col2Content}${closingPipe}`;
         });
 
         if (!inserted) {
-          preProcessedResult = preProcessedResult.replace(/(\|[ \t]*\*\*Bước\s*1:[^\n|]+\|[ \t]*)([^|\n]+)(\|)/i, (match, prefix, col2Content, closingPipe) => {
+          preProcessedResult = preProcessedResult.replace(/(\|[ \t]*\*\*Bước\s*1:[^|\n]+\|[ \t]*)([^|\n]*)(\|)/i, (match, prefix, col2Content, closingPipe) => {
+            inserted = true;
             return `${prefix} ${imgTagsInCell} ${col2Content}${closingPipe}`;
           });
+        }
+        if (!inserted) {
+          preProcessedResult += `\n\n${missingEducationalImages.join('\n\n')}`;
         }
       }
 
@@ -1352,23 +1375,22 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     text = text.replace(/\[\s*(?:phân\s*số\s*)?\d+\/\d+\s*\]/gi, '');
     text = text.replace(/\[\s*(?:HÌNH|HINH|IMG|IMAGE|ẢNH|ANH)?[\s_]*\d+\/\d+[\s_]*\]/gi, '');
 
-    // Regex matching legitimate image placeholders (e.g., [HINHANHGOC_1], [IMG1], [Hình 1: ...])
-    const imgRegex = /(?:!\[([^\]]*)\]\(([^)]+)\)|\*{0,2}\[\s*(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]\*{0,2})/gi;
+    // Regex matching legitimate image placeholders (e.g., [HINHANHGOC_1], [IMG1], [Hình 1: ...], [Biểu đồ 1: ...])
+    const imgRegex = /(?:!\[([^\]]*)\]\(([^)]+)\)|\*{0,2}\[\s*(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Biểu\s*đồ|Đồ\s*thị|Tranh\s*ảnh|Tranh\s*vẽ|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]\*{0,2})/gi;
 
-    let html = text.replace(imgRegex, (match, p1, p2, offset) => {
+    let html = text.replace(imgRegex, (match, p1, p2) => {
        const cleanMatch = match.replace(/^\*+|\*+$/g, '').trim();
-       const rawId = cleanMatch.replace(/^!\[|^\[|\]$|\)$/g, '').trim();
-       const numMatch = cleanMatch.match(/\d+/);
+       const numMatch = `${p1 || ''} ${p2 || ''} ${cleanMatch}`.match(/\d+/);
        const num = numMatch ? numMatch[0] : '1';
        
-       const cachedImg = lookupCachedImage(cleanMatch) || lookupCachedImage(`HINHANHGOC_${num}`) || lookupCachedImage(num);
+       const cachedImg = (p2 ? (lookupCachedImage(p2) || lookupCachedImage(p1 || '')) : null) || lookupCachedImage(cleanMatch) || lookupCachedImage(`HINHANHGOC_${num}`) || lookupCachedImage(num);
 
-       if (cachedImg?.isMathFormula || cachedImg?.latex || (cachedImg?.originalHeight && cachedImg.originalHeight <= 95 && (cachedImg.originalWidth || 0) <= 650) || /CONG_THUC|MATH/i.test(cleanMatch)) {
+       if (cachedImg?.isMathFormula || cachedImg?.latex || /CONG_THUC|MATH/i.test(cleanMatch)) {
            return cachedImg?.latex ? ` ${cachedImg.latex} ` : '';
        }
 
        if (cachedImg && typeof cachedImg.dataUrl === 'string' && cachedImg.dataUrl.trim() !== '') {
-           return `<img src="${cachedImg.dataUrl}" alt="Hình ${num}: Minh họa trực quan" data-img-num="${num}" />`;
+           return `<img src="${cachedImg.dataUrl}" alt="${(p1 || `Hình ${num}: Minh họa trực quan`).replace(/"/g, '&quot;')}" data-img-num="${num}" />`;
        }
 
        return `<div class="my-2 p-2 bg-slate-50 border border-slate-200 rounded text-center text-xs text-slate-500 italic">[Hình vẽ gốc ${num}]</div>`;
@@ -1528,6 +1550,12 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
             <ReactMarkdown 
                 remarkPlugins={[remarkMath, remarkGfm, remarkBreaks]} 
                 rehypePlugins={[rehypeRaw, rehypeKatex]}
+                urlTransform={(url) => {
+                  if (url && (url.startsWith('data:image/') || url.startsWith('blob:'))) {
+                    return url;
+                  }
+                  return defaultUrlTransform(url);
+                }}
                 components={{
                   img: ({ src, alt }) => {
                     if (!src || typeof src !== 'string' || src.trim() === '') {

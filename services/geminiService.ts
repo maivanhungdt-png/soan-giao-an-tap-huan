@@ -3,7 +3,7 @@ import { LessonInfo, ProcessingOptions } from "../types";
 import { SYSTEM_INSTRUCTION, NLS_FRAMEWORK_DATA, GDQPAN_DATA, DISABILITY_PEDAGOGICAL_GUIDELINES } from "../constants";
 import { masterDataCsv } from "../masterData";
 import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham } from "../utils/tableFormatter";
-import { imageCache } from "./imageCache";
+import { imageCache, getUniqueValidEducationalImages } from "./imageCache";
 import { ensureFormulasAreProperLatex, convertMathImageTagsToLatex } from "../utils/mathFormatter";
 
 const withTimeout = <T,>(promise: Promise<T>, ms: number, label = "Timeout"): Promise<T> => {
@@ -92,7 +92,7 @@ export const transcribeMathImagesToLatex = async (
     const w = cached.originalWidth || cached.width || 250;
 
     const isFlagged = Boolean(cached.isMathFormula) || isExplicitMathTag;
-    const isFormulaDimension = h <= 95 && w <= 650;
+    const isFormulaDimension = h <= 45 && w <= 250;
 
     if (isFlagged || isFormulaDimension) {
       candidateImages.push({
@@ -128,7 +128,7 @@ QUY TẮC BẮT BUỘC:
 5. Hệ phương trình: dùng $\\begin{cases} ... \\end{cases}$.
 6. Chuỗi phép tính: Nếu ảnh chứa phép tính nhiều bước hoặc chuỗi dấu bằng liên tiếp, viết TOÀN BỘ trong CÙNG MỘT CẶP DẤU $...$ (ví dụ: $-\\frac{5}{7} - \\frac{8}{21} = -\\frac{15}{21} - \\frac{8}{21} = -\\frac{23}{21}$).
 7. CHỈ TRẢ VỀ mã LaTeX đặt trong $...$, KHÔNG có bất kỳ lời giải thích nào, KHÔNG markdown bọc ngoài ngoài $.
-8. Nếu ảnh hoàn toàn KHÔNG PHẢI công thức toán học (mà là hình học trực quan, sơ đồ, ảnh chụp thực tế), chỉ trả về đúng chữ: NOT_MATH.`;
+8. Nếu ảnh hoàn toàn KHÔNG PHẢI công thức toán học (mà là hình học trực quan, sơ đồ, biểu đồ, ảnh chụp thực tế), chỉ trả về đúng chữ: NOT_MATH.`;
 
       const visionModels = ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash"];
       let resText = "";
@@ -153,15 +153,18 @@ QUY TẮC BẮT BUỘC:
         }
       }
 
+      if (resText && resText.includes("NOT_MATH")) {
+        return { item, latex: "", success: false, notMath: true };
+      }
       if (resText && !resText.includes("NOT_MATH")) {
         const latexMatch = resText.match(/\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$/);
         const finalLatex = latexMatch ? latexMatch[0] : (resText.startsWith("$") ? resText : `$${resText}$`);
-        return { item, latex: finalLatex, success: true };
+        return { item, latex: finalLatex, success: true, notMath: false };
       }
-      return { item, latex: "", success: false };
+      return { item, latex: "", success: false, notMath: false };
     } catch (err) {
       console.warn(`Lỗi nhận diện ảnh công thức ${item.cleanId}:`, err);
-      return { item, latex: "", success: false };
+      return { item, latex: "", success: false, notMath: false };
     }
   });
 
@@ -169,6 +172,23 @@ QUY TẮC BẮT BUỘC:
 
   for (const res of results) {
     const cachedObj = imageCache[res.item.cleanId];
+    if (res.notMath) {
+      // Ảnh thực tế là hình vẽ / biểu đồ / tranh minh họa (NOT_MATH) -> TUYỆT ĐỐI giữ nguyên, không xóa!
+      if (cachedObj) {
+        cachedObj.isMathFormula = false;
+        if (/CONG_THUC|CÔNG_THỨC|MATH/i.test(res.item.tag)) {
+          const restoredId = `HINHANHGOC_R_${res.item.num}`;
+          const restoredObj = { ...cachedObj, id: restoredId, isMathFormula: false };
+          imageCache[restoredId] = restoredObj;
+          imageCache[`HINHANHGOC_${res.item.num}`] = imageCache[`HINHANHGOC_${res.item.num}`] || restoredObj;
+          if (typeof window !== 'undefined' && window.__globalImageCache) {
+            window.__globalImageCache[restoredId] = restoredObj;
+          }
+          updatedContent = updatedContent.replaceAll(res.item.tag, ` [${restoredId}] `);
+        }
+      }
+      continue;
+    }
     if (res.success && res.latex) {
       // Đánh dấu ảnh là công thức và lưu mã LaTeX
       if (cachedObj) {
@@ -178,12 +198,11 @@ QUY TẮC BẮT BUỘC:
       // Thay thế tag ảnh trong văn bản bằng mã LaTeX chuẩn
       updatedContent = updatedContent.replaceAll(res.item.tag, ` ${res.latex} `);
       console.log(`[Math OCR] Đã chuyển đổi thành công ảnh ${res.item.cleanId} thành LaTeX: ${res.latex}`);
-    } else {
-      // Nếu không OCR được nhưng là thẻ công thức, đánh dấu là công thức để tránh xuất thành ảnh
+    } else if (/CONG_THUC|CÔNG_THỨC|MATH/i.test(res.item.tag)) {
+      // Chỉ chuyển thành placeholder khi thực sự là tag công thức toán bị lỗi OCR
       if (cachedObj) {
         cachedObj.isMathFormula = true;
       }
-      // Thay thế bằng placeholder để AI phục hồi trực tiếp thành chuỗi LaTeX dựa trên ngữ cảnh
       updatedContent = updatedContent.replaceAll(res.item.tag, ` [CÔNG_THỨC_TOÁN: MathType] `);
     }
   }
@@ -872,20 +891,29 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
       });
     });
 
-    // BẢO TOÀN 100% HÌNH VẼ GỐC: Kiểm tra nếu cache có ảnh học liệu THỰC SỰ (không phải công thức) mà text chưa có thẻ [HINHANHGOC_1]
-    const hasAnyRealImages = Object.keys(imageCache).some(k => {
-      const it = imageCache[k];
-      return it && it.dataUrl && !it.isMathFormula && !it.latex && !it.dataUrl.startsWith('data:image/svg') &&
-        !(it.id && (it.id.startsWith('CONG_THUC') || it.id.startsWith('MATH_'))) &&
-        !(it.originalHeight && it.originalHeight <= 95 && (it.originalWidth || 0) <= 650);
-    });
+    // BẢO TOÀN 100% HÌNH VẼ GỐC: Kiểm tra tất cả ảnh học liệu THỰC SỰ trong cache và khôi phục các thẻ bị AI bỏ sót
+    const validEduImages = getUniqueValidEducationalImages();
+    if (validEduImages.length > 0) {
+      const missingTags = validEduImages
+        .filter(({ num, tag }) => {
+          if (text.includes(tag)) return false;
+          if (num !== null) {
+            const numTagRe = new RegExp(`\\[(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|SƠ_ĐỒ|SO_DO|TRANH)[_\\s#:.-]*${num}\\b`, 'i');
+            if (numTagRe.test(text)) return false;
+          }
+          return true;
+        })
+        .map(v => v.tag);
 
-    if (hasAnyRealImages && !/\[(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH|HÌNH_VẼ|HÌNH|HINH)[_\s0-9*]*\]/i.test(text)) {
-      // Tự động chèn thẻ [HINHANHGOC_1] vào ô Sản phẩm của Hoạt động mở đầu / hình thành kiến thức
-      if (options.layoutFormat !== 'no_table') {
-        text = text.replace(/(\|\s*:---+\s*\|\s*:---+\s*\|\s*\r?\n\|[^\n|]+\|)([^|\n]+)(\|)/i, '$1 [HINHANHGOC_1]<br>$2$3');
-      } else {
-        text = text.replace(/(\*\*c\)\s*Sản\s*phẩm:[^\n]*)/i, '$1\n[HINHANHGOC_1]');
+      if (missingTags.length > 0) {
+        if (options.layoutFormat !== 'no_table') {
+          const imgBlock = missingTags.join('<br>');
+          const updated = text.replace(/(\|\s*:---+\s*\|\s*:---+\s*\|\s*\r?\n\|[^\n|]+\|)([^|\n]*)(\|)/i, `$1 ${imgBlock}<br>$2$3`);
+          text = updated !== text ? updated : `${text}\n\n${missingTags.join('\n\n')}`;
+        } else {
+          const updated = text.replace(/(\*\*c\)\s*Sản\s*phẩm:[^\n]*)/i, `$1\n${missingTags.join('\n')}`);
+          text = updated !== text ? updated : `${text}\n\n${missingTags.join('\n\n')}`;
+        }
       }
     }
 

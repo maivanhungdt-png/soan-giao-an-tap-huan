@@ -89,10 +89,6 @@ export const convertMathImageTagsToLatex = (text: string, customCache?: Record<s
         if (item.isMathFormula) {
           return ` `; // Bỏ tag ảnh công thức để không bị nhúng thành ảnh
         }
-        // Nếu kích thước đặc trưng của công thức toán học (chiều cao nhỏ, icon, inline MathType)
-        if (item.originalHeight && item.originalHeight <= 95 && (item.originalWidth || 0) <= 650) {
-          return ` `;
-        }
       }
     }
 

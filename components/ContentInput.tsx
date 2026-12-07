@@ -3,6 +3,8 @@ import { Loader2, CheckCircle2, FileText, Upload, AlertTriangle, FileBarChart, E
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { imageCache, clearImageCache } from '../services/imageCache';
+import { parseDocxChartXml, buildDocxChartSvg, summarizeDocxChart } from '../utils/docxChartExtractor';
+import { convertSvgToPngDataUrl } from '../utils/diagramGenerator';
 
 // Khai báo thư viện ngoại
 declare const mammoth: any;
@@ -829,24 +831,31 @@ const ContentInput: React.FC<ContentInputProps> = ({
     return latex ? `$${latex}$` : '';
   };
 
-  const preprocessDOCXMath = async (arrayBuffer: ArrayBuffer): Promise<{ processedBuffer: ArrayBuffer; mathMediaFiles: Set<string> }> => {
+  const preprocessDOCXMath = async (arrayBuffer: ArrayBuffer): Promise<{
+    processedBuffer: ArrayBuffer;
+    mathMediaFiles: Set<string>;
+    extractedCharts: { placeholder: string; svg: string; summary: string }[];
+  }> => {
     const mathMediaFiles = new Set<string>();
+    const extractedCharts: { placeholder: string; svg: string; summary: string }[] = [];
     try {
       const zip = await JSZip.loadAsync(arrayBuffer);
       const docXmlFile = zip.file("word/document.xml");
-      if (!docXmlFile) return { processedBuffer: arrayBuffer, mathMediaFiles };
+      if (!docXmlFile) return { processedBuffer: arrayBuffer, mathMediaFiles, extractedCharts };
 
       let xml = await docXmlFile.async("string");
 
-      // 1. Phân tích word/_rels/document.xml.rels để xác định các file media của MathType / OLE
+      // 1. Phân tích word/_rels/document.xml.rels để xác định các file media của MathType / OLE và Biểu đồ
       const relsFile = zip.file("word/_rels/document.xml.rels");
       const rIdToTarget: Record<string, string> = {};
+      const rIdToRawTarget: Record<string, string> = {};
       if (relsFile) {
         const relsXml = await relsFile.async("string");
         const relMatches = relsXml.matchAll(/<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"[^>]*>/gi);
         for (const rm of relMatches) {
           const rId = rm[1];
           const rawTarget = rm[2];
+          rIdToRawTarget[rId] = rawTarget;
           const fileName = rawTarget.split('/').pop() || '';
           rIdToTarget[rId] = fileName;
           if (/oleObject|equation/i.test(rm[0]) || /oleObject|equation/i.test(rawTarget)) {
@@ -905,6 +914,49 @@ const ContentInput: React.FC<ContentInputProps> = ({
         return match;
       });
 
+      // 3.5. Phát hiện biểu đồ Word/Excel (<c:chart r:id="..."/>) trong <w:drawing> mà Mammoth bỏ qua
+      const chartDrawings = Array.from(xml.matchAll(/<w:drawing\b[\s\S]*?<\/w:drawing>/gi));
+      for (const cd of chartDrawings) {
+        const drawingXml = cd[0];
+        const chartRef = drawingXml.match(/<c:chart[^>]*?(?:r:id|id)="([^"]+)"/i);
+        if (!chartRef) continue;
+        const rId = chartRef[1];
+        const rawTarget = rIdToRawTarget[rId];
+        if (!rawTarget) continue;
+        const normalizedPath = rawTarget.startsWith('word/') ? rawTarget : `word/${rawTarget.replace(/^\/+/, '')}`;
+        const chartFile = zip.file(normalizedPath);
+        if (!chartFile) continue;
+        try {
+          const chartXml = await chartFile.async("string");
+          const parsedChart = parseDocxChartXml(chartXml);
+          if (parsedChart) {
+            const idx = extractedCharts.length;
+            const placeholder = `[DOCX_CHART_${idx}]`;
+            extractedCharts.push({
+              placeholder,
+              svg: buildDocxChartSvg(parsedChart, 520, 320),
+              summary: summarizeDocxChart(parsedChart),
+            });
+            xml = xml.replace(drawingXml, `<w:r><w:t xml:space="preserve"> ${xmlEscape(placeholder)} </w:t></w:r>`);
+          }
+        } catch (chartErr) {
+          console.warn("Could not parse DOCX chart:", normalizedPath, chartErr);
+        }
+      }
+
+      // 3.6. Bảo toàn hình ảnh VML (<w:pict><v:imagedata .../>) không phải MathType mà Mammoth bỏ qua
+      xml = xml.replace(/<w:pict\b[\s\S]*?<\/w:pict>/gi, (pictXml) => {
+        if (/Equation|DSMT4|oleObject|MathType|mtef/i.test(pictXml)) return pictXml;
+        const ridMatch = pictXml.match(/(?:r:id|o:relid)="([^"]+)"/i);
+        if (!ridMatch) return pictXml;
+        const target = rIdToTarget[ridMatch[1]];
+        if (!target || mathMediaFiles.has(target)) return pictXml;
+        const ext = target.split('.').pop()?.toLowerCase() || '';
+        if (!['png', 'jpeg', 'jpg', 'gif', 'bmp', 'webp'].includes(ext)) return pictXml;
+        const marker = `[DOCX_PICT:${target}]`;
+        return `<w:r><w:t xml:space="preserve"> ${xmlEscape(marker)} </w:t></w:r>`;
+      });
+
       // 4. Làm sạch các trường MathType OLE text thô để không bị rò rỉ mã lệnh
       xml = xml.replace(/<w:instrText[^>]*>\s*EMBED\s+Equation[^\s<]*\s*<\/w:instrText>/gi, () => {
         return `<w:t xml:space="preserve"> </w:t>`;
@@ -917,10 +969,10 @@ const ContentInput: React.FC<ContentInputProps> = ({
 
       zip.file("word/document.xml", xml);
       const processedBuffer = await zip.generateAsync({ type: "arraybuffer" });
-      return { processedBuffer, mathMediaFiles };
+      return { processedBuffer, mathMediaFiles, extractedCharts };
     } catch (e) {
       console.error("Error preprocessing DOCX math:", e);
-      return { processedBuffer: arrayBuffer, mathMediaFiles };
+      return { processedBuffer: arrayBuffer, mathMediaFiles, extractedCharts };
     }
   };
 
@@ -931,8 +983,8 @@ const ContentInput: React.FC<ContentInputProps> = ({
             clearImageCache();
         }
 
-        // 1. Tiền xử lý DOCX để chuyển công thức OMML sang LaTeX và tìm danh sách ảnh công thức toán MathType
-        const { processedBuffer, mathMediaFiles } = await preprocessDOCXMath(arrayBuffer);
+        // 1. Tiền xử lý DOCX để chuyển công thức OMML sang LaTeX, tìm ảnh MathType và trích xuất biểu đồ/ảnh VML
+        const { processedBuffer, mathMediaFiles, extractedCharts } = await preprocessDOCXMath(arrayBuffer);
 
         // 2. Trích xuất media từ thư mục word/media/ của tệp zip, LOẠI BỎ TRIỆT ĐỂ ẢNH CÔNG THỨC TOÁN
         const zip = await JSZip.loadAsync(arrayBuffer.slice(0));
@@ -987,6 +1039,81 @@ const ContentInput: React.FC<ContentInputProps> = ({
 
         let realImageCounter = 0;
         let mathFormulaCounter = 0;
+        const extractedPayloads = new Set<string>();
+
+        const registerEducationalImage = (
+            finalDataUrl: string,
+            targetW: number,
+            targetH: number
+        ): string => {
+            realImageCounter++;
+            const cleanId = `HINHANHGOC_${realImageCounter}`;
+            const replacementTag = `[${cleanId}]`;
+
+            const maxRenderWidth = 260;
+            const renderWidth = maxRenderWidth;
+            let renderHeight = targetH * (maxRenderWidth / (targetW || 1));
+            if (isNaN(renderHeight) || renderHeight <= 0) renderHeight = 180;
+
+            const cachedObj = {
+                id: cleanId,
+                dataUrl: finalDataUrl,
+                width: renderWidth,
+                height: renderHeight,
+                isMathFormula: false,
+                originalWidth: targetW,
+                originalHeight: targetH
+            };
+
+            const aliases = [
+                cleanId,
+                `HINHANHGOC${realImageCounter}`,
+                `HINH_ANH_GOC_${realImageCounter}`,
+                `HINH_ANH_GOC${realImageCounter}`,
+                `HINH_VE_GOC_${realImageCounter}`,
+                `HINH_VE_GOC${realImageCounter}`,
+                `HÌNH_VẼ_GỐC_${realImageCounter}`,
+                `HÌNH_VẼ_GỐC${realImageCounter}`,
+                `HÌNH VẼ GỐC ${realImageCounter}`,
+                `HÌNH_ẢNH_GỐC_${realImageCounter}`,
+                `HÌNH_ẢNH_GỐC${realImageCounter}`,
+                `HÌNH ẢNH GỐC ${realImageCounter}`,
+                `BIỂU_ĐỒ_${realImageCounter}`,
+                `BIEU_DO_${realImageCounter}`,
+                `SƠ_ĐỒ_${realImageCounter}`,
+                `SO_DO_${realImageCounter}`,
+                `TRANH_${realImageCounter}`,
+                `IMG${realImageCounter}`,
+                `IMG_${realImageCounter}`,
+                `HINH_${realImageCounter}`,
+                `HINH${realImageCounter}`,
+                `${realImageCounter}`
+            ];
+            for (const key of aliases) {
+                imageCache[key] = cachedObj;
+            }
+
+            if (typeof window !== 'undefined') {
+                window.__globalImageCache = window.__globalImageCache || {};
+                window.__globalImageCache[cleanId] = cachedObj;
+                window.__globalImageCache[`HINHANHGOC_${realImageCounter}`] = cachedObj;
+                window.__globalImageCache[`HÌNH VẼ GỐC ${realImageCounter}`] = cachedObj;
+                window.__globalImageCache[`${realImageCounter}`] = cachedObj;
+            }
+
+            return replacementTag;
+        };
+
+        const measureImageDimensions = async (dataUrl: string): Promise<{ w: number; h: number }> => {
+            const img = new Image();
+            await new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 1500);
+                img.onload = () => { clearTimeout(timer); resolve(); };
+                img.onerror = () => { clearTimeout(timer); resolve(); };
+                img.src = dataUrl;
+            });
+            return { w: img.naturalWidth || 0, h: img.naturalHeight || 0 };
+        };
 
         for (const rep of imgMatches) {
             if (!rep.dataUrl || typeof rep.dataUrl !== 'string' || rep.dataUrl.trim() === '') {
@@ -994,27 +1121,25 @@ const ContentInput: React.FC<ContentInputProps> = ({
                 continue;
             }
 
-            try {
-                const img = new Image();
-                await new Promise<void>((resolve) => {
-                    const timer = setTimeout(resolve, 1500);
-                    img.onload = () => { clearTimeout(timer); resolve(); };
-                    img.onerror = () => { clearTimeout(timer); resolve(); };
-                    img.src = rep.dataUrl;
-                });
+            if (/^data:image\/(?:x-)?(?:wmf|emf)\b/i.test(rep.dataUrl)) {
+                html = html.replace(rep.fullTag, ' ');
+                continue;
+            }
 
-                const originalWidth = img.naturalWidth || 0;
-                const originalHeight = img.naturalHeight || 0;
+            const commaIdx = rep.dataUrl.indexOf(',');
+            const payload = commaIdx >= 0 ? rep.dataUrl.slice(commaIdx + 1).trim() : '';
+
+            try {
+                const { w: originalWidth, h: originalHeight } = await measureImageDimensions(rep.dataUrl);
 
                 // 🚨 BỘ LỌC CÔNG THỨC TOÁN & ICON RÁC:
-                // Các ảnh chụp phân số / công thức MathType thường có chiều cao <= 95px hoặc kích thước nhỏ
-                const isSmallFormulaOrIcon = 
-                  (originalHeight > 0 && originalHeight <= 95 && originalWidth <= 650) || 
-                  (originalWidth > 0 && originalHeight > 0 && originalWidth < 70 && originalHeight < 70);
+                // Chỉ lọc công thức nội dòng nhỏ (< 55px) hoặc icon rác (< 60x60) để KHÔNG làm mất hình vẽ, biểu đồ, hình học
+                const isSmallFormulaOrIcon =
+                  (originalHeight > 0 && originalHeight < 55) ||
+                  (originalWidth > 0 && originalHeight > 0 && originalWidth < 60 && originalHeight < 60);
 
                 if (isSmallFormulaOrIcon) {
-                    // Nếu là công thức toán học, lưu với isMathFormula=true để Gemini Vision OCR chuyển sang LaTeX thuần túy
-                    if (originalHeight >= 16 && originalWidth >= 16) {
+                    if (originalHeight >= 16 && originalWidth >= 16 && originalWidth <= 280) {
                         mathFormulaCounter++;
                         const mathId = `CONG_THUC_TOAN_${mathFormulaCounter}`;
                         const mathObj = {
@@ -1030,6 +1155,7 @@ const ContentInput: React.FC<ContentInputProps> = ({
                         if (typeof window !== 'undefined' && window.__globalImageCache) {
                             window.__globalImageCache[mathId] = mathObj;
                         }
+                        if (payload) extractedPayloads.add(payload);
                         html = html.replace(rep.fullTag, ` [${mathId}] `);
                     } else {
                         html = html.replace(rep.fullTag, ' ');
@@ -1037,10 +1163,17 @@ const ContentInput: React.FC<ContentInputProps> = ({
                     continue;
                 }
 
-                // Kiểm tra thêm: Nếu ảnh đơn sắc (chữ đen trên nền trắng/trong suốt) và chiều cao <= 110px thì đó là công thức toán MathType!
+                // Ảnh đơn sắc cỡ rất nhỏ (<= 65px cao và <= 280px rộng) có thể là công thức MathType -> đưa qua Vision OCR
                 let isMonochromeFormula = false;
-                if (originalHeight > 0 && originalHeight <= 110 && originalWidth > 0 && typeof document !== 'undefined') {
+                if (originalHeight > 0 && originalHeight <= 65 && originalWidth > 0 && originalWidth <= 280 && typeof document !== 'undefined') {
                     try {
+                        const img = new Image();
+                        await new Promise<void>((resolve) => {
+                            const timer = setTimeout(resolve, 500);
+                            img.onload = () => { clearTimeout(timer); resolve(); };
+                            img.onerror = () => { clearTimeout(timer); resolve(); };
+                            img.src = rep.dataUrl;
+                        });
                         const canvas = document.createElement('canvas');
                         canvas.width = Math.min(originalWidth, 50);
                         canvas.height = Math.min(originalHeight, 50);
@@ -1063,7 +1196,7 @@ const ContentInput: React.FC<ContentInputProps> = ({
                                 isMonochromeFormula = true;
                             }
                         }
-                    } catch (e) {
+                    } catch {
                         // ignore canvas error
                     }
                 }
@@ -1084,59 +1217,17 @@ const ContentInput: React.FC<ContentInputProps> = ({
                     if (typeof window !== 'undefined' && window.__globalImageCache) {
                         window.__globalImageCache[mathId] = mathObj;
                     }
+                    if (payload) extractedPayloads.add(payload);
                     html = html.replace(rep.fullTag, ` [${mathId}] `);
                     continue;
                 }
 
-                // ĐÂY LÀ HÌNH ẢNH HỌC LIỆU THỰC SỰ (Tranh vẽ SGK, Khinh khí cầu, Hình học phẳng/không gian, Đồ thị, Thí nghiệm...)
-                realImageCounter++;
-                const cleanId = `HINHANHGOC_${realImageCounter}`;
-                const replacementTag = `[${cleanId}]`;
+                if (payload) extractedPayloads.add(payload);
 
-                let finalDataUrl = rep.dataUrl;
-                let targetW = originalWidth || 260;
-                let targetH = originalHeight || 180;
-
-                const maxRenderWidth = 260;
-                let renderWidth = maxRenderWidth;
-                let renderHeight = targetH * (maxRenderWidth / (targetW || 1));
-                if (isNaN(renderHeight) || renderHeight <= 0) renderHeight = 180;
-
-                const cachedObj = {
-                    id: cleanId,
-                    dataUrl: finalDataUrl,
-                    width: renderWidth,
-                    height: renderHeight,
-                    isMathFormula: false,
-                    originalWidth: targetW,
-                    originalHeight: targetH
-                };
-
-                imageCache[cleanId] = cachedObj;
-                imageCache[`HINHANHGOC${realImageCounter}`] = cachedObj;
-                imageCache[`HINH_ANH_GOC_${realImageCounter}`] = cachedObj;
-                imageCache[`HINH_ANH_GOC${realImageCounter}`] = cachedObj;
-                imageCache[`HINH_VE_GOC_${realImageCounter}`] = cachedObj;
-                imageCache[`HINH_VE_GOC${realImageCounter}`] = cachedObj;
-                imageCache[`HÌNH_VẼ_GỐC_${realImageCounter}`] = cachedObj;
-                imageCache[`HÌNH_VẼ_GỐC${realImageCounter}`] = cachedObj;
-                imageCache[`HÌNH VẼ GỐC ${realImageCounter}`] = cachedObj;
-                imageCache[`HÌNH_ẢNH_GỐC_${realImageCounter}`] = cachedObj;
-                imageCache[`HÌNH_ẢNH_GỐC${realImageCounter}`] = cachedObj;
-                imageCache[`HÌNH ẢNH GỐC ${realImageCounter}`] = cachedObj;
-                imageCache[`IMG${realImageCounter}`] = cachedObj;
-                imageCache[`IMG_${realImageCounter}`] = cachedObj;
-                imageCache[`HINH_${realImageCounter}`] = cachedObj;
-                imageCache[`HINH${realImageCounter}`] = cachedObj;
-                imageCache[`${realImageCounter}`] = cachedObj;
-
-                if (typeof window !== 'undefined') {
-                    window.__globalImageCache = window.__globalImageCache || {};
-                    window.__globalImageCache[cleanId] = cachedObj;
-                    window.__globalImageCache[`HINHANHGOC_${realImageCounter}`] = cachedObj;
-                    window.__globalImageCache[`HÌNH VẼ GỐC ${realImageCounter}`] = cachedObj;
-                    window.__globalImageCache[`${realImageCounter}`] = cachedObj;
-                }
+                // ĐÂY LÀ HÌNH ẢNH HỌC LIỆU THỰC SỰ (Tranh vẽ SGK, Hình học, Biểu đồ, Thí nghiệm...)
+                const targetW = originalWidth || 260;
+                const targetH = originalHeight || 180;
+                const replacementTag = registerEducationalImage(rep.dataUrl, targetW, targetH);
 
                 html = html.replace(rep.fullTag, `\n\n${replacementTag}\n\n`);
             } catch(e) {
@@ -1145,66 +1236,62 @@ const ContentInput: React.FC<ContentInputProps> = ({
             }
         }
 
-        // Bổ sung: Nếu Mammoth không nhận diện được thẻ <img> trong HTML nhưng trong zip có ảnh học liệu thật sự
-        if (realImageCounter === 0 && zipImages.length > 0) {
-            let foundRealIllustration = false;
-            for (let i = 0; i < zipImages.length; i++) {
-                const zImg = zipImages[i];
-                let isFormula = false;
-                try {
-                    const img = new Image();
-                    await new Promise<void>(r => {
-                        const timer = setTimeout(r, 1500);
-                        img.onload = () => { clearTimeout(timer); r(); };
-                        img.onerror = () => { clearTimeout(timer); r(); };
-                        img.src = zImg.dataUrl;
-                    });
-                    const natW = img.naturalWidth || 0;
-                    const natH = img.naturalHeight || 0;
-                    if (natH > 0 && natH <= 95 && natW <= 650) {
-                        isFormula = true;
-                    }
-                } catch {
-                    // ignore
-                }
+        // 4. Khôi phục các biểu đồ Word/Excel (<c:chart>) đã chuyển thành PNG chất lượng cao
+        for (const chart of extractedCharts) {
+            if (!html.includes(chart.placeholder)) continue;
+            try {
+                const pngDataUrl = await convertSvgToPngDataUrl(chart.svg, 520, 320);
+                const replacementTag = registerEducationalImage(pngDataUrl, 520, 320);
+                html = html.replaceAll(chart.placeholder, `\n\n${replacementTag}\n(Biểu đồ minh họa: ${chart.summary})\n\n`);
+            } catch (e) {
+                console.warn("Lỗi render biểu đồ Word:", e);
+                html = html.replaceAll(chart.placeholder, '');
+            }
+        }
 
-                if (isFormula) {
-                    mathFormulaCounter++;
-                    const mathId = `CONG_THUC_TOAN_${mathFormulaCounter}`;
-                    imageCache[mathId] = {
-                        id: mathId,
-                        dataUrl: zImg.dataUrl,
-                        width: 200,
-                        height: 60,
-                        isMathFormula: true
-                    };
+        // 5. Khôi phục ảnh VML (<w:pict>) và mọi ảnh học liệu thật trong word/media mà Mammoth bỏ sót
+        for (const zImg of zipImages) {
+            const zComma = zImg.dataUrl.indexOf(',');
+            const zPayload = zComma >= 0 ? zImg.dataUrl.slice(zComma + 1).trim() : '';
+            const pictMarker = `[DOCX_PICT:${zImg.name}]`;
+            const hasPictMarker = html.includes(pictMarker);
+
+            if (!hasPictMarker && zPayload && extractedPayloads.has(zPayload)) {
+                continue;
+            }
+
+            try {
+                const { w: natW, h: natH } = await measureImageDimensions(zImg.dataUrl);
+                if ((natH > 0 && natH < 55) || (natW > 0 && natH > 0 && natW < 60 && natH < 60)) {
+                    if (natH >= 16 && natW >= 16 && natW <= 280) {
+                        mathFormulaCounter++;
+                        const mathId = `CONG_THUC_TOAN_${mathFormulaCounter}`;
+                        imageCache[mathId] = {
+                            id: mathId,
+                            dataUrl: zImg.dataUrl,
+                            width: natW,
+                            height: natH,
+                            isMathFormula: true,
+                            originalWidth: natW,
+                            originalHeight: natH
+                        };
+                    }
+                    if (hasPictMarker) html = html.replaceAll(pictMarker, ' ');
                     continue;
                 }
 
-                foundRealIllustration = true;
-                const imgNum = i + 1;
-                const cleanId = `HINHANHGOC_${imgNum}`;
-                const cachedObj = {
-                    id: cleanId,
-                    dataUrl: zImg.dataUrl,
-                    width: 260,
-                    height: 180,
-                    isMathFormula: false
-                };
-                imageCache[cleanId] = cachedObj;
-                imageCache[`HINHANHGOC${imgNum}`] = cachedObj;
-                imageCache[`HINH_ANH_GOC_${imgNum}`] = cachedObj;
-                imageCache[`IMG${imgNum}`] = cachedObj;
-                if (typeof window !== 'undefined') {
-                    window.__globalImageCache = window.__globalImageCache || {};
-                    window.__globalImageCache[cleanId] = cachedObj;
-                    window.__globalImageCache[`HINHANHGOC_${imgNum}`] = cachedObj;
+                if (zPayload) extractedPayloads.add(zPayload);
+                const replacementTag = registerEducationalImage(zImg.dataUrl, natW || 260, natH || 180);
+                if (hasPictMarker) {
+                    html = html.replaceAll(pictMarker, `\n\n${replacementTag}\n\n`);
+                } else {
+                    html += `\n\n${replacementTag}\n\n`;
                 }
-            }
-            if (foundRealIllustration) {
-                html += `\n\n[HINHANHGOC_1]\n\n`;
+            } catch {
+                if (hasPictMarker) html = html.replaceAll(pictMarker, ' ');
             }
         }
+        html = html.replace(/\[DOCX_PICT:[^\]]+\]/g, '');
 
         return html;
     } catch (e) {
