@@ -3,7 +3,7 @@ import { Loader2, CheckCircle2, FileText, Upload, AlertTriangle, FileBarChart, E
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { imageCache, clearImageCache } from '../services/imageCache';
-import { parseDocxChartXml, buildDocxChartSvg, summarizeDocxChart } from '../utils/docxChartExtractor';
+import { parseDocxChartXml, buildDocxChartSvg, summarizeDocxChart, extractDocxMediaDisplaySizes } from '../utils/docxChartExtractor';
 import { convertSvgToPngDataUrl } from '../utils/diagramGenerator';
 
 // Khai báo thư viện ngoại
@@ -835,13 +835,15 @@ const ContentInput: React.FC<ContentInputProps> = ({
     processedBuffer: ArrayBuffer;
     mathMediaFiles: Set<string>;
     extractedCharts: { placeholder: string; svg: string; summary: string }[];
+    mediaDisplaySizes: Record<string, { w: number; h: number }>;
   }> => {
     const mathMediaFiles = new Set<string>();
     const extractedCharts: { placeholder: string; svg: string; summary: string }[] = [];
+    let mediaDisplaySizes: Record<string, { w: number; h: number }> = {};
     try {
       const zip = await JSZip.loadAsync(arrayBuffer);
       const docXmlFile = zip.file("word/document.xml");
-      if (!docXmlFile) return { processedBuffer: arrayBuffer, mathMediaFiles, extractedCharts };
+      if (!docXmlFile) return { processedBuffer: arrayBuffer, mathMediaFiles, extractedCharts, mediaDisplaySizes };
 
       let xml = await docXmlFile.async("string");
 
@@ -863,6 +865,7 @@ const ContentInput: React.FC<ContentInputProps> = ({
           }
         }
       }
+      mediaDisplaySizes = extractDocxMediaDisplaySizes(xml, rIdToTarget);
 
       // Tìm tất cả các khối <w:object>, <w:pict>, <w:drawing> chứa MathType / Equation OLE
       const objPictRegex = /<(?:w:object|w:pict|w:drawing)[^>]*>([\s\S]*?)<\/(?:w:object|w:pict|w:drawing)>/gi;
@@ -969,10 +972,10 @@ const ContentInput: React.FC<ContentInputProps> = ({
 
       zip.file("word/document.xml", xml);
       const processedBuffer = await zip.generateAsync({ type: "arraybuffer" });
-      return { processedBuffer, mathMediaFiles, extractedCharts };
+      return { processedBuffer, mathMediaFiles, extractedCharts, mediaDisplaySizes };
     } catch (e) {
       console.error("Error preprocessing DOCX math:", e);
-      return { processedBuffer: arrayBuffer, mathMediaFiles, extractedCharts };
+      return { processedBuffer: arrayBuffer, mathMediaFiles, extractedCharts, mediaDisplaySizes };
     }
   };
 
@@ -984,7 +987,7 @@ const ContentInput: React.FC<ContentInputProps> = ({
         }
 
         // 1. Tiền xử lý DOCX để chuyển công thức OMML sang LaTeX, tìm ảnh MathType và trích xuất biểu đồ/ảnh VML
-        const { processedBuffer, mathMediaFiles, extractedCharts } = await preprocessDOCXMath(arrayBuffer);
+        const { processedBuffer, mathMediaFiles, extractedCharts, mediaDisplaySizes } = await preprocessDOCXMath(arrayBuffer);
 
         // 2. Trích xuất media từ thư mục word/media/ của tệp zip, LOẠI BỎ TRIỆT ĐỂ ẢNH CÔNG THỨC TOÁN
         const zip = await JSZip.loadAsync(arrayBuffer.slice(0));
@@ -1041,6 +1044,21 @@ const ContentInput: React.FC<ContentInputProps> = ({
         let mathFormulaCounter = 0;
         const extractedPayloads = new Set<string>();
         const payloadToTag = new Map<string, string>();
+        const payloadToDisplaySize = new Map<string, { w: number; h: number }>();
+        for (const zImg of zipImages) {
+            const zComma = zImg.dataUrl.indexOf(',');
+            const zPayload = zComma >= 0 ? zImg.dataUrl.slice(zComma + 1).trim() : '';
+            const disp = mediaDisplaySizes[zImg.name];
+            if (zPayload && disp) {
+                payloadToDisplaySize.set(zPayload, disp);
+            }
+        }
+        const payloadCounts = new Map<string, number>();
+        for (const rep of imgMatches) {
+            const cIdx = rep.dataUrl.indexOf(',');
+            const p = cIdx >= 0 ? rep.dataUrl.slice(cIdx + 1).trim() : '';
+            if (p) payloadCounts.set(p, (payloadCounts.get(p) || 0) + 1);
+        }
 
         const registerEducationalImage = (
             finalDataUrl: string,
@@ -1060,12 +1078,12 @@ const ContentInput: React.FC<ContentInputProps> = ({
             }
 
             const renderWidth = isPictogramIcon
-                ? Math.min(Math.max(Math.round(targetW || 28), 18), 40)
-                : 260;
+                ? Math.min(Math.max(Math.round(targetW || 24), 16), 30)
+                : Math.min(targetW || 260, 260);
             let renderHeight = isPictogramIcon
-                ? Math.min(Math.max(Math.round(targetH || 28), 18), 40)
-                : targetH * (260 / (targetW || 1));
-            if (isNaN(renderHeight) || renderHeight <= 0) renderHeight = isPictogramIcon ? 28 : 180;
+                ? Math.min(Math.max(Math.round(targetH || 24), 16), 30)
+                : (targetH || 180) * (renderWidth / (targetW || renderWidth || 1));
+            if (isNaN(renderHeight) || renderHeight <= 0) renderHeight = isPictogramIcon ? 24 : 180;
 
             const cachedObj = {
                 id: cleanId,
@@ -1144,22 +1162,30 @@ const ContentInput: React.FC<ContentInputProps> = ({
 
             try {
                 const { w: originalWidth, h: originalHeight } = await measureImageDimensions(rep.dataUrl);
+                const disp = payload ? payloadToDisplaySize.get(payload) : undefined;
+                const effW = disp?.w || originalWidth;
+                const effH = disp?.h || originalHeight;
+                const aspect = effW > 0 && effH > 0 ? Math.max(effW, effH) / Math.min(effW, effH) : 1;
+                const repeatCount = payload ? (payloadCounts.get(payload) || 1) : 1;
 
-                // Bảo toàn biểu tượng (icon) nằm trong bảng biểu đồ tranh (kích thước vừa/vuông trong <td>/<th>)
+                // Bảo toàn biểu tượng (icon) trong biểu đồ tranh dựa trên kích thước hiển thị Word (<wp:extent>) hoặc ảnh lặp >= 2 lần
                 const tagPos = html.indexOf(rep.fullTag);
                 const beforeTag = tagPos >= 0 ? html.slice(0, tagPos) : '';
                 const isInsideTableCell =
                     beforeTag.lastIndexOf('<td') > beforeTag.lastIndexOf('</td>') ||
                     beforeTag.lastIndexOf('<th') > beforeTag.lastIndexOf('</th>');
-                const isSquareishIcon =
-                    originalWidth >= 14 && originalHeight >= 14 &&
-                    originalWidth <= 75 && originalHeight <= 75 &&
-                    (originalWidth / Math.max(originalHeight, 1)) <= 2.4 &&
-                    (originalHeight / Math.max(originalWidth, 1)) <= 2.4;
 
-                if (isInsideTableCell && isSquareishIcon) {
+                const isSmallDisplayIcon =
+                    effW >= 10 && effH >= 10 && effW <= 68 && effH <= 68 && aspect <= 2.4 &&
+                    (Boolean(disp && disp.w <= 68 && disp.h <= 68) || isInsideTableCell);
+                const isRepeatedPictogramSymbol =
+                    repeatCount >= 2 && aspect <= 1.8 && (!disp || (disp.w <= 85 && disp.h <= 85));
+
+                if (isSmallDisplayIcon || isRepeatedPictogramSymbol) {
                     if (payload) extractedPayloads.add(payload);
-                    const iconTag = registerEducationalImage(rep.dataUrl, originalWidth, originalHeight, true, payload || undefined);
+                    const iconW = disp ? Math.min(Math.max(disp.w, 16), 30) : Math.min(Math.max(effW, 18), 26);
+                    const iconH = disp ? Math.min(Math.max(disp.h, 16), 30) : Math.min(Math.max(effH, 18), 26);
+                    const iconTag = registerEducationalImage(rep.dataUrl, iconW, iconH, true, payload || undefined);
                     html = html.replace(rep.fullTag, ` ${iconTag} `);
                     continue;
                 }
@@ -1167,8 +1193,8 @@ const ContentInput: React.FC<ContentInputProps> = ({
                 // 🚨 BỘ LỌC CÔNG THỨC TOÁN & ICON RÁC:
                 // Chỉ lọc công thức nội dòng nhỏ (< 55px) hoặc icon rác (< 60x60) để KHÔNG làm mất hình vẽ, biểu đồ, hình học
                 const isSmallFormulaOrIcon =
-                  (originalHeight > 0 && originalHeight < 55) ||
-                  (originalWidth > 0 && originalHeight > 0 && originalWidth < 60 && originalHeight < 60);
+                  (effH > 0 && effH < 55) ||
+                  (effW > 0 && effH > 0 && effW < 60 && effH < 60);
 
                 if (isSmallFormulaOrIcon) {
                     if (originalHeight >= 16 && originalWidth >= 16 && originalWidth <= 280) {
@@ -1257,9 +1283,9 @@ const ContentInput: React.FC<ContentInputProps> = ({
                 if (payload) extractedPayloads.add(payload);
 
                 // ĐÂY LÀ HÌNH ẢNH HỌC LIỆU THỰC SỰ (Tranh vẽ SGK, Hình học, Biểu đồ, Thí nghiệm...)
-                const targetW = originalWidth || 260;
-                const targetH = originalHeight || 180;
-                const replacementTag = registerEducationalImage(rep.dataUrl, targetW, targetH);
+                const targetW = disp ? Math.min(disp.w, 340) : (originalWidth || 260);
+                const targetH = disp ? Math.min(disp.h, 260) : (originalHeight || 180);
+                const replacementTag = registerEducationalImage(rep.dataUrl, targetW, targetH, false, payload || undefined);
 
                 html = html.replace(rep.fullTag, `\n\n${replacementTag}\n\n`);
             } catch(e) {

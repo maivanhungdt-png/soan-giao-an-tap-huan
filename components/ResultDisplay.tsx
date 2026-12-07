@@ -269,7 +269,10 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
              if (lines.length > 0 && lines[0].trim() === "") lines.shift(); 
         }
     }
-    const joinedClean = lines.join('\n').trim();
+    let joinedClean = lines.join('\n').trim();
+    joinedClean = joinedClean.replace(/(\[[A-Z0-9_À-Ỹà-ỹ]+\])(?:[ \t]*(?:<br\s*\/?>|\r?\n)+[ \t]*(?=\1\b))+/gi, (full, tag) => {
+      return lookupCachedImage(tag)?.isPictogramIcon ? full.replace(/(?:<br\s*\/?>|\r?\n)+/gi, ' ').replace(/\s{2,}/g, ' ') : full;
+    });
     return ensureFormulasAreProperLatex(joinedClean);
   };
 
@@ -373,12 +376,12 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                               const buffer = base64DataURLToArrayBuffer(cachedImg.dataUrl);
                               if (buffer && buffer.length > 0) {
                                   const isIcon = Boolean(cachedImg.isPictogramIcon) || (
-                                      Boolean(cachedImg.originalWidth && cachedImg.originalHeight) &&
-                                      (cachedImg.originalWidth || 0) <= 56 &&
-                                      (cachedImg.originalHeight || 0) <= 56
+                                      Boolean(cachedImg.width && cachedImg.height) &&
+                                      cachedImg.width <= 45 &&
+                                      cachedImg.height <= 45
                                   );
-                                  let renderW = Math.round(isIcon ? (cachedImg.originalWidth || cachedImg.width || 28) : (cachedImg.width || 250));
-                                  let renderH = Math.round(isIcon ? (cachedImg.originalHeight || cachedImg.height || 28) : (cachedImg.height || 180));
+                                  let renderW = Math.round(isIcon ? (cachedImg.width || 24) : (cachedImg.width || 250));
+                                  let renderH = Math.round(isIcon ? (cachedImg.height || 24) : (cachedImg.height || 180));
                                   if (!isIcon && renderW > 260) {
                                       renderH = Math.round(renderH * (260 / renderW));
                                       renderW = 260;
@@ -386,8 +389,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                                   segRuns.push(new ImageRun({
                                       data: buffer,
                                       transformation: {
-                                          width: isIcon ? Math.min(Math.max(renderW, 18), 42) : Math.min(Math.max(renderW, 60), 260),
-                                          height: isIcon ? Math.min(Math.max(renderH, 18), 42) : Math.min(Math.max(renderH, 50), 240),
+                                          width: isIcon ? Math.min(Math.max(renderW, 16), 30) : Math.min(Math.max(renderW, 60), 260),
+                                          height: isIcon ? Math.min(Math.max(renderH, 16), 30) : Math.min(Math.max(renderH, 50), 240),
                                       }
                                   }) as any);
                               } else {
@@ -1423,7 +1426,9 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
        }
 
        if (cachedImg && typeof cachedImg.dataUrl === 'string' && cachedImg.dataUrl.trim() !== '') {
-           return `<img src="${cachedImg.dataUrl}" alt="${(p1 || `Hình ${num}: Minh họa trực quan`).replace(/"/g, '&quot;')}" data-img-num="${num}" />`;
+           const iconAttr = cachedImg.isPictogramIcon ? ' data-pictogram="true"' : '';
+           const defaultAlt = cachedImg.isPictogramIcon ? `Biểu tượng ${num}` : `Hình ${num}: Minh họa trực quan`;
+           return `<img src="${cachedImg.dataUrl}" alt="${(p1 || defaultAlt).replace(/"/g, '&quot;')}" data-img-num="${num}"${iconAttr} />`;
        }
 
        return `<div class="my-2 p-2 bg-slate-50 border border-slate-200 rounded text-center text-xs text-slate-500 italic">[Hình vẽ gốc ${num}]</div>`;
@@ -1590,7 +1595,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                   return defaultUrlTransform(url);
                 }}
                 components={{
-                  img: ({ src, alt }) => {
+                  img: ({ src, alt, ...imgProps }: any) => {
                     if (!src || typeof src !== 'string' || src.trim() === '') {
                       return null;
                     }
@@ -1614,6 +1619,19 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
 
                     const numMatch = (alt || src).match(/\d+/);
                     const num = numMatch ? numMatch[0] : '1';
+                    const cachedByNum = lookupCachedImage(`HINHANHGOC_${imgProps['data-img-num'] || num}`);
+                    const isPictogram = imgProps['data-pictogram'] === 'true' || Boolean(cachedByNum?.isPictogramIcon) || (Boolean(alt) && /^Biểu tượng\s*\d+/i.test(alt));
+
+                    if (isPictogram) {
+                      return (
+                        <img
+                          src={realSrc}
+                          alt={alt || `Biểu tượng ${num}`}
+                          style={{ width: `${Math.min(Math.max(Math.round(cachedByNum?.width || 24), 18), 30)}px`, height: `${Math.min(Math.max(Math.round(cachedByNum?.height || 24), 18), 30)}px` }}
+                          className="inline-block object-contain align-middle mx-0.5 my-0.5"
+                        />
+                      );
+                    }
 
                     return (
                       <EducationalImageRenderer

@@ -271,3 +271,68 @@ export const summarizeDocxChart = (chart: ParsedDocxChart): string => {
     .join('; ');
   return `${chart.title}${seriesSummary ? ` - ${seriesSummary}` : ''}`;
 };
+
+const parseCssDimensionToPx = (valStr: string, unitStr: string): number => {
+  const num = parseFloat(valStr);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  switch (unitStr.toLowerCase()) {
+    case 'pt': return Math.round((num * 96) / 72);
+    case 'in': return Math.round(num * 96);
+    case 'cm': return Math.round((num * 96) / 2.54);
+    case 'mm': return Math.round((num * 96) / 25.4);
+    default: return Math.round(num);
+  }
+};
+
+/**
+ * Parses actual display dimensions (px) of embedded media images from word/document.xml
+ * (<wp:extent cx/cy> in DrawingML and style="width/height" in VML <w:pict>).
+ */
+export const extractDocxMediaDisplaySizes = (
+  xml: string,
+  rIdToTarget: Record<string, string>
+): Record<string, { w: number; h: number }> => {
+  const result: Record<string, { w: number; h: number }> = {};
+  if (!xml) return result;
+
+  const recordSize = (target: string | undefined, w: number, h: number) => {
+    if (!target || w <= 0 || h <= 0) return;
+    const prev = result[target];
+    if (!prev || Math.max(w, h) < Math.max(prev.w, prev.h)) {
+      result[target] = { w, h };
+    }
+  };
+
+  // 1. DrawingML: <w:drawing>...<wp:extent cx="..." cy="..."/>...<a:blip r:embed="rIdX"/>...</w:drawing>
+  const drawings = xml.matchAll(/<w:drawing\b[\s\S]*?<\/w:drawing>/gi);
+  for (const dm of drawings) {
+    const block = dm[0];
+    const extMatch =
+      block.match(/<wp:extent\b[^>]*\bcx=["'](\d+)["'][^>]*\bcy=["'](\d+)["']/i) ||
+      block.match(/<a:ext\b[^>]*\bcx=["'](\d+)["'][^>]*\bcy=["'](\d+)["']/i);
+    if (!extMatch) continue;
+    const w = Math.round(parseInt(extMatch[1], 10) / 9525);
+    const h = Math.round(parseInt(extMatch[2], 10) / 9525);
+    const blipMatches = block.matchAll(/<a:blip\b[^>]*(?:r:embed|r:link)=["']([^"']+)["']/gi);
+    for (const bm of blipMatches) {
+      recordSize(rIdToTarget[bm[1]], w, h);
+    }
+  }
+
+  // 2. VML: <w:pict>...style="width:18pt;height:18pt"...<v:imagedata r:id="rIdX"/>...</w:pict>
+  const picts = xml.matchAll(/<w:pict\b[\s\S]*?<\/w:pict>/gi);
+  for (const pm of picts) {
+    const block = pm[0];
+    const wMatch = block.match(/width\s*:\s*([\d.]+)\s*(pt|px|in|cm|mm)/i);
+    const hMatch = block.match(/height\s*:\s*([\d.]+)\s*(pt|px|in|cm|mm)/i);
+    if (!wMatch || !hMatch) continue;
+    const w = parseCssDimensionToPx(wMatch[1], wMatch[2]);
+    const h = parseCssDimensionToPx(hMatch[1], hMatch[2]);
+    const ridMatches = block.matchAll(/(?:r:id|o:relid)=["']([^"']+)["']/gi);
+    for (const rm of ridMatches) {
+      recordSize(rIdToTarget[rm[1]], w, h);
+    }
+  }
+
+  return result;
+};
