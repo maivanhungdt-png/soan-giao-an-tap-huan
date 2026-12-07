@@ -3,8 +3,9 @@ import { LessonInfo, ProcessingOptions } from "../types";
 import { SYSTEM_INSTRUCTION, NLS_FRAMEWORK_DATA, GDQPAN_DATA, DISABILITY_PEDAGOGICAL_GUIDELINES } from "../constants";
 import { masterDataCsv } from "../masterData";
 import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham } from "../utils/tableFormatter";
-import { imageCache, getUniqueValidEducationalImages } from "./imageCache";
+import { imageCache, getUniqueValidEducationalImages, lookupCachedImage } from "./imageCache";
 import { ensureFormulasAreProperLatex, convertMathImageTagsToLatex } from "../utils/mathFormatter";
+import { optimizeHtmlKeepingNestedTables, restoreDroppedPictogramTables } from "../utils/docxChartExtractor";
 
 const withTimeout = <T,>(promise: Promise<T>, ms: number, label = "Timeout"): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -239,44 +240,9 @@ export const generateNLSLessonPlan = async (
 
   const ai = new GoogleGenAI({ apiKey: activeApiKey });
 
-  // Tiền xử lý để loại bỏ HTML dư thừa, chuyển bảng thành dạng text ngắn gọn
+  // Tiền xử lý để loại bỏ HTML dư thừa, chuyển bảng thành dạng text ngắn gọn nhưng giữ nguyên bảng con (Biểu đồ tranh / Bảng thống kê)
   const optimizeTextForTokenSaving = (html: string): string => {
-    if (!html) return "";
-    let text = html;
-    
-    // Đơn giản hóa bảng để giữ cấu trúc cột
-    text = text.replace(/<table[^>]*>/gi, '\n--- BẮT ĐẦU BẢNG ---\n');
-    text = text.replace(/<\/table>/gi, '\n--- KẾT THÚC BẢNG ---\n');
-    text = text.replace(/<tr[^>]*>/gi, '\n');
-    text = text.replace(/<td[^>]*>|<th[^>]*>/gi, ' | ');
-    text = text.replace(/<\/td>|<\/th>/gi, '');
-    text = text.replace(/<\/tr>/gi, '');
-    text = text.replace(/<p[^>]*>/gi, ' ');
-    text = text.replace(/<\/p>/gi, '\n');
-    text = text.replace(/<br\s*\/?>/gi, '\n');
-    
-    // Loại bỏ toàn bộ thẻ HTML còn lại
-    text = text.replace(/<[^>]+>/g, '');
-    
-    // Giải mã HTML entities cơ bản
-    text = text.replace(/&nbsp;/g, ' ')
-               .replace(/&lt;/g, '<')
-               .replace(/&gt;/g, '>')
-               .replace(/&amp;/g, '&')
-               .replace(/&quot;/g, '"');
-               
-    // Chuẩn hóa và nhận diện các placeholder MathType OLE / EMBED Equation từ file Word
-    text = text.replace(/\bEMBED\s+Equation(?:\.DSMT4|\.3|\.2|\b[^\s<"]*)/gi, '[CÔNG_THỨC_TOÁN: MathType]');
-    text = text.replace(/\bEquation\.DSMT4\b/gi, '[CÔNG_THỨC_TOÁN: MathType]');
-
-    // Xóa các dòng trống liên tiếp (3 dòng trở lên thành 2 dòng)
-    text = text.replace(/\n{3,}/g, '\n\n');
-    // Xóa khoảng trắng dư thừa liên tiếp (từ 3 khoảng trắng trở lên thành 1)
-    text = text.replace(/ {3,}/g, ' ');
-    // Rút gọn các dòng chứa quá nhiều dấu chấm, gạch dưới (thường là phần điền chỗ trống)
-    text = text.replace(/(?:[._…]\s*){10,}/g, '...');
-    
-    return text.trim();
+    return optimizeHtmlKeepingNestedTables(html);
   };
 
   const cleanContent = optimizeTextForTokenSaving(info.content);
@@ -622,7 +588,8 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
     `}
     - VỊ TRÍ TÍCH HỢP: Sử dụng lúc nào trong bài học thì ghi trực tiếp vào chỗ đó trong tiến trình mỗi hoạt động (gắn liền vào hành động của GV/HS, dùng chữ màu đỏ <span style="color: red;">*Tích hợp...</span>).
     - KHÔNG chia thời lượng từng hoạt động.
-    - BẢNG CON / BẢNG SỐ LIỆU NẰM TRONG CỘT: Bắt buộc dùng HTML \`<table><tr><td>...</td></tr></table>\` với \`style="font-size: 10pt; width: 100%;"\`. TUYỆT ĐỐI KHÔNG dùng ký tự markdown | | | bên trong bảng 2 cột vì sẽ làm biến dạng cấu trúc 2 cột.
+    - BẢNG CON / BẢNG SỐ LIỆU / BIỂU ĐỒ TRANH NẰM TRONG CỘT: Bắt buộc dùng HTML \`<table><tr><td>...</td></tr></table>\` với \`style="font-size: 10pt; width: 100%;"\`. TUYỆT ĐỐI KHÔNG dùng ký tự markdown | | | bên trong bảng 2 cột vì sẽ làm biến dạng cấu trúc 2 cột.
+      + 🚨 BẢO TOÀN 100% BẢNG THỐNG KÊ VÀ BIỂU ĐỒ TRANH TRONG GIÁO ÁN GỐC: Mọi bảng con \`<table>...</table>\` và biểu đồ tranh (gồm từng hàng đối tượng và số lượng mã \`[HINHANHGOC_...]\` lặp lại đúng từng hàng kèm chú thích "Mỗi [HINHANHGOC_...] ứng với ...") BẮT BUỘC phải giữ nguyên đầy đủ 100% các hàng/cột và số lượng biểu tượng bằng thẻ HTML \`<table>...</table>\`, TUYỆT ĐỐI KHÔNG tóm tắt thành câu văn!
     - BẢNG ĐỘC LẬP: Bắt buộc dùng Markdown Table.
     - CÔNG THỨC TOÁN HỌC & KHOA HỌC (CHUẨN LATEX 100% TƯƠNG THÍCH MATHTYPE):
       + BẮT BUỘC 100% tất cả các công thức toán, biểu thức, biến số ($x$, $y$, $z$, $a$, $b$, $c$), điểm ($A$, $B$, $C$, $\\Delta ABC$), phân số ($\\frac{a}{b}$), căn bậc hai ($\\sqrt{x}$), số mũ ($x^2$), chỉ số dưới ($x_0$, $y_0$, $x_1$, $x_2$), hệ phương trình ($\\begin{cases} ax+by=c \\ a'x+b'y=c' \\end{cases}$), góc ($\\widehat{ABC}$, $\\widehat{A}$), độ ($^\\circ$), véc-tơ ($\\vec{u}$, $\\overrightarrow{AB}$), ký hiệu hình học ($\\parallel$, $\\perp$), tập hợp ($\\in$, $\\notin$, $\\subset$, $\\cap$, $\\cup$, $\\emptyset$, $\\mathbb{R}$, $\\mathbb{N}$), quan hệ so sánh ($\\le$, $\\ge$, $\\neq$, $\\approx$), phép toán ($\\times$, $\\cdot$, $\\div$, $\\pm$) PHẢI viết bằng cú pháp LaTeX chuẩn đặt trong cặp dấu $...$ (nội dòng) hoặc $$...$$ (độc lập) để giáo viên có thể chuyển đổi trực tiếp sang MathType trong Word bằng 1 phím tắt Alt+\\ mà không bao giờ bị lỗi.
@@ -890,6 +857,14 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
         return `<span style="color: red;">*${clean}*</span>`;
       });
     });
+
+    // Khôi phục bảng Biểu đồ tranh gốc (<table> chứa icon + chú thích) trước khi kiểm tra ảnh sót
+    text = restoreDroppedPictogramTables(
+      text,
+      cleanContent,
+      options.layoutFormat === 'no_table',
+      (tag) => Boolean(lookupCachedImage(tag)?.isPictogramIcon)
+    );
 
     // BẢO TOÀN 100% HÌNH VẼ GỐC: Kiểm tra tất cả ảnh học liệu THỰC SỰ trong cache và khôi phục các thẻ bị AI bỏ sót
     const validEduImages = getUniqueValidEducationalImages();

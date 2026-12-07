@@ -60,8 +60,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
   const cleanResultText = (text: string, format: 'table' | 'no_table' = 'table'): string => {
     if (!text) return "";
     
-    // Đảm bảo toàn bộ công thức toán học là chuỗi LaTeX chuẩn
-    let clean = ensureFormulasAreProperLatex(text);
+    // Thu gọn mọi thẻ <table>...</table> nhiều dòng thành 1 dòng trước khi đóng gói bảng
+    let clean = ensureFormulasAreProperLatex(text).replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, match => match.replace(/\r?\n+/g, ' '));
 
     // Đảm bảo tất cả hoạt động (đặc biệt Luyện tập và Vận dụng) đều nằm trong bảng 2 cột
     if (format !== 'no_table') {
@@ -380,8 +380,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                                       cachedImg.width <= 45 &&
                                       cachedImg.height <= 45
                                   );
-                                  let renderW = Math.round(isIcon ? (cachedImg.width || 24) : (cachedImg.width || 250));
-                                  let renderH = Math.round(isIcon ? (cachedImg.height || 24) : (cachedImg.height || 180));
+                                  let renderW = Math.round(isIcon ? (cachedImg.width || 20) : (cachedImg.width || 250));
+                                  let renderH = Math.round(isIcon ? (cachedImg.height || 20) : (cachedImg.height || 180));
                                   if (!isIcon && renderW > 260) {
                                       renderH = Math.round(renderH * (260 / renderW));
                                       renderW = 260;
@@ -389,8 +389,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                                   segRuns.push(new ImageRun({
                                       data: buffer,
                                       transformation: {
-                                          width: isIcon ? Math.min(Math.max(renderW, 16), 30) : Math.min(Math.max(renderW, 60), 260),
-                                          height: isIcon ? Math.min(Math.max(renderH, 16), 30) : Math.min(Math.max(renderH, 50), 240),
+                                          width: isIcon ? Math.min(Math.max(renderW, 16), 22) : Math.min(Math.max(renderW, 60), 260),
+                                          height: isIcon ? Math.min(Math.max(renderH, 16), 22) : Math.min(Math.max(renderH, 50), 240),
                                       }
                                   }) as any);
                               } else {
@@ -574,7 +574,10 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
               const cells = Array.from(tr.children).filter(c => c.tagName === 'TD' || c.tagName === 'TH');
               if (cells.length === 0) return null;
 
-              const isHeaderRow = cells.some(c => c.tagName === 'TH') || rowIndex === 0;
+              const hasExplicitTh = cells.some(c => c.tagName === 'TH');
+              const rowHtmlText = cells.map(c => c.innerHTML || '').join(' ');
+              const isPictogramRow = /\[(?:HINHANHGOC|IMG|HÌNH|BIỂU_ĐỒ|TRANH)|<img\b/i.test(rowHtmlText);
+              const isHeaderRow = hasExplicitTh || (rowIndex === 0 && !isPictogramRow);
 
               return new TableRow({
                   children: cells.map(td => {
@@ -1627,7 +1630,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                         <img
                           src={realSrc}
                           alt={alt || `Biểu tượng ${num}`}
-                          style={{ width: `${Math.min(Math.max(Math.round(cachedByNum?.width || 24), 18), 30)}px`, height: `${Math.min(Math.max(Math.round(cachedByNum?.height || 24), 18), 30)}px` }}
+                          style={{ width: `${Math.min(Math.max(Math.round(cachedByNum?.width || 20), 16), 22)}px`, height: `${Math.min(Math.max(Math.round(cachedByNum?.height || 20), 16), 22)}px` }}
                           className="inline-block object-contain align-middle mx-0.5 my-0.5"
                         />
                       );

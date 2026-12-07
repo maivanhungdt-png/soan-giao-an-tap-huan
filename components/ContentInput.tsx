@@ -1078,12 +1078,12 @@ const ContentInput: React.FC<ContentInputProps> = ({
             }
 
             const renderWidth = isPictogramIcon
-                ? Math.min(Math.max(Math.round(targetW || 24), 16), 30)
+                ? Math.min(Math.max(Math.round(targetW || 20), 16), 22)
                 : Math.min(targetW || 260, 260);
             let renderHeight = isPictogramIcon
-                ? Math.min(Math.max(Math.round(targetH || 24), 16), 30)
+                ? Math.min(Math.max(Math.round(targetH || 20), 16), 22)
                 : (targetH || 180) * (renderWidth / (targetW || renderWidth || 1));
-            if (isNaN(renderHeight) || renderHeight <= 0) renderHeight = isPictogramIcon ? 24 : 180;
+            if (isNaN(renderHeight) || renderHeight <= 0) renderHeight = isPictogramIcon ? 20 : 180;
 
             const cachedObj = {
                 id: cleanId,
@@ -1183,8 +1183,8 @@ const ContentInput: React.FC<ContentInputProps> = ({
 
                 if (isSmallDisplayIcon || isRepeatedPictogramSymbol) {
                     if (payload) extractedPayloads.add(payload);
-                    const iconW = disp ? Math.min(Math.max(disp.w, 16), 30) : Math.min(Math.max(effW, 18), 26);
-                    const iconH = disp ? Math.min(Math.max(disp.h, 16), 30) : Math.min(Math.max(effH, 18), 26);
+                    const iconW = disp ? Math.min(Math.max(disp.w, 16), 22) : Math.min(Math.max(effW, 16), 20);
+                    const iconH = disp ? Math.min(Math.max(disp.h, 16), 22) : Math.min(Math.max(effH, 16), 20);
                     const iconTag = registerEducationalImage(rep.dataUrl, iconW, iconH, true, payload || undefined);
                     html = html.replace(rep.fullTag, ` ${iconTag} `);
                     continue;

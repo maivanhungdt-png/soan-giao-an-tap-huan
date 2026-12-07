@@ -336,3 +336,196 @@ export const extractDocxMediaDisplaySizes = (
 
   return result;
 };
+
+/**
+ * Strips noisy styling from an HTML table while keeping compact <table><tr><td>/<th> structure
+ * and inner text/[HINHANHGOC_X] tags intact.
+ */
+const compactHtmlSubTable = (tableHtml: string): string => {
+  return tableHtml
+    .replace(/<table\b[^>]*>/gi, '<table border="1">')
+    .replace(/<\/?(?:tbody|thead|tfoot|colgroup|col)\b[^>]*>/gi, '')
+    .replace(/<tr\b[^>]*>/gi, '<tr>')
+    .replace(/<t([dh])\b[^>]*>/gi, '<t$1>')
+    .replace(/<\/?(?:p|div|span|font|strong|b|em|i|u)\b[^>]*>/gi, (m) =>
+      /^<\/?(?:p|div)\b/i.test(m) ? ' ' : ''
+    )
+    .replace(/\r?\n+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/>\s+</g, '><')
+    .replace(/<t([dh])>\s+/gi, '<t$1>')
+    .replace(/\s+<\/t([dh])>/gi, '</t$1>')
+    .trim();
+};
+
+/**
+ * Preserves nested leaf HTML tables (e.g. Biểu đồ tranh / bảng thống kê inside Col 2)
+ * when flattening outer Word layout tables for token-saving Gemini prompts.
+ */
+export const optimizeHtmlKeepingNestedTables = (html: string): string => {
+  if (!html) return '';
+
+  const nestedTables: string[] = [];
+  let rebuilt = '';
+  let pos = 0;
+  let depth = 0;
+  let nestedStart = -1;
+
+  const tagRe = /<\/?table\b[^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(html)) !== null) {
+    const isClose = m[0].toLowerCase().startsWith('</');
+    if (!isClose) {
+      if (depth === 1) {
+        rebuilt += html.slice(pos, m.index);
+        nestedStart = m.index;
+      }
+      depth++;
+    } else {
+      depth = Math.max(0, depth - 1);
+      if (depth === 1 && nestedStart >= 0) {
+        const rawSub = html.slice(nestedStart, m.index + m[0].length);
+        const idx = nestedTables.length;
+        nestedTables.push(compactHtmlSubTable(rawSub));
+        rebuilt += `\n__NESTED_SUBTABLE_${idx}__\n`;
+        pos = m.index + m[0].length;
+        nestedStart = -1;
+      }
+    }
+  }
+  if (depth === 1 && nestedStart >= 0) {
+    rebuilt += html.slice(nestedStart);
+  } else {
+    rebuilt += html.slice(pos);
+  }
+
+  let text = rebuilt;
+  text = text.replace(/<table[^>]*>/gi, '\n--- BẮT ĐẦU BẢNG ---\n');
+  text = text.replace(/<\/table>/gi, '\n--- KẾT THÚC BẢNG ---\n');
+  text = text.replace(/<tr[^>]*>/gi, '\n');
+  text = text.replace(/<td[^>]*>|<th[^>]*>/gi, ' | ');
+  text = text.replace(/<\/td>|<\/th>/gi, '');
+  text = text.replace(/<\/tr>/gi, '');
+  text = text.replace(/<p[^>]*>/gi, ' ');
+  text = text.replace(/<\/p>/gi, '\n');
+  text = text.replace(/<br\s*\/?>/gi, '\n');
+  text = text.replace(/<[^>]+>/g, '');
+
+  text = text
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"');
+
+  text = text.replace(/\bEMBED\s+Equation(?:\.DSMT4|\.3|\.2|\b[^\s<"]*)/gi, '[CÔNG_THỨC_TOÁN: MathType]');
+  text = text.replace(/\bEquation\.DSMT4\b/gi, '[CÔNG_THỨC_TOÁN: MathType]');
+
+  text = text.replace(/\n{3,}/g, '\n\n');
+  text = text.replace(/ {3,}/g, ' ');
+  text = text.replace(/(?:[._…]\s*){10,}/g, '...');
+
+  nestedTables.forEach((sub, idx) => {
+    text = text.replaceAll(`__NESTED_SUBTABLE_${idx}__`, sub);
+  });
+
+  return text.trim();
+};
+
+export interface PreservedPictogramTable {
+  htmlTable: string;
+  caption: string;
+  anchorHint: string;
+  firstRowLabel: string;
+}
+
+/**
+ * Finds pictogram tables (<table> containing [HINHANHGOC_X] icons) in cleaned input text.
+ */
+export const extractPictogramTablesFromText = (
+  sourceText: string,
+  isIconTagFn?: (tag: string) => boolean
+): PreservedPictogramTable[] => {
+  if (!sourceText) return [];
+  const results: PreservedPictogramTable[] = [];
+  const tableRe = /<table\b[^>]*>[\s\S]*?<\/table>/gi;
+  let m: RegExpExecArray | null;
+
+  while ((m = tableRe.exec(sourceText)) !== null) {
+    const htmlTable = m[0];
+    const tags: string[] = htmlTable.match(/\[(?:HINHANHGOC|IMG|HÌNH|HINH|BIỂU_ĐỒ|TRANH)[_\s#\-]*\d+\]/gi) || [];
+    if (tags.length === 0) continue;
+
+    const counts = new Map<string, number>();
+    tags.forEach(t => counts.set(t.toUpperCase(), (counts.get(t.toUpperCase()) || 0) + 1));
+    const hasRepeated = Array.from(counts.values()).some(c => c >= 2);
+    const hasIcon = isIconTagFn ? tags.some(t => isIconTagFn(t)) : false;
+    if (!hasRepeated && !hasIcon) continue;
+
+    const firstTdMatch = htmlTable.match(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/i);
+    const firstRowLabel = firstTdMatch ? firstTdMatch[1].replace(/<[^>]+>/g, '').trim() : '';
+
+    const afterText = sourceText.slice(m.index + htmlTable.length, m.index + htmlTable.length + 220).trim();
+    const capMatch = afterText.match(/^(\(?\s*Mỗi\s+[^\n<|]{3,100}\)?)/i);
+    const caption = capMatch ? capMatch[1].trim() : '';
+
+    const beforeSlice = sourceText.slice(Math.max(0, m.index - 300), m.index);
+    const exMatches = Array.from(beforeSlice.matchAll(/(?:Bài\s*\d+(?:\.\d+)?|Ví\s*dụ\s*\d+|HĐ\s*\d+|Hoạt\s*động\s*\d+(?:\.\d+)?)/gi));
+    const anchorHint = exMatches.length > 0 ? exMatches[exMatches.length - 1][0].trim() : '';
+
+    results.push({ htmlTable, caption, anchorHint, firstRowLabel });
+  }
+
+  return results;
+};
+
+/**
+ * Restores any Biểu đồ tranh HTML table dropped/summarized by Gemini into output text.
+ */
+export const restoreDroppedPictogramTables = (
+  outputText: string,
+  sourceText: string,
+  isNoTable: boolean,
+  isIconTagFn?: (tag: string) => boolean
+): string => {
+  const pictograms = extractPictogramTablesFromText(sourceText, isIconTagFn);
+  if (pictograms.length === 0) return outputText;
+
+  let updated = outputText;
+
+  for (const p of pictograms) {
+    const labelLower = p.firstRowLabel.toLowerCase();
+    const hasHtmlTableWithLabel = labelLower.length >= 2 && Array.from(updated.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/gi)).some(
+      t => t[0].toLowerCase().includes(labelLower)
+    );
+    const escapedLabel = p.firstRowLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const hasMdRowWithLabel = labelLower.length >= 2 && new RegExp(`\\|[^\\n]*${escapedLabel}[^\\n]*\\|`, 'i').test(updated);
+    if (hasHtmlTableWithLabel || hasMdRowWithLabel) {
+      continue;
+    }
+
+    const block = p.caption ? `${p.htmlTable}<br>${p.caption}` : p.htmlTable;
+
+    if (p.anchorHint) {
+      const escapedHint = p.anchorHint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const hintRegex = new RegExp(`(${escapedHint}[^\\n<|]*(?:<br\\s*\\/?>|\\n)[^\\n<|]*biểu\\s*đồ\\s*tranh[^\\n<|]*|${escapedHint}[^\\n<|]*)`, 'i');
+      if (hintRegex.test(updated)) {
+        updated = updated.replace(hintRegex, (match) => `${match}${isNoTable ? '\n' : '<br>'}${block}`);
+        continue;
+      }
+    }
+
+    if (!isNoTable) {
+      let inserted = false;
+      updated = updated.replace(/(\|\s*:---+\s*\|\s*:---+\s*\|\s*\r?\n\|[^\n|]+\|)([^|\n]*)(\|)/i, (_m, pre, c2, pipe) => {
+        inserted = true;
+        return `${pre} ${block}<br>${c2.trim()} ${pipe}`;
+      });
+      if (!inserted) updated += `\n\n${block}`;
+    } else {
+      updated += `\n\n${block}`;
+    }
+  }
+
+  return updated;
+};

@@ -450,7 +450,8 @@ export const moveImagesFromToChucToSanPham = (text: string): string => {
 export const ensureAllActivitiesInTwoColumnTable = (text: string): string => {
   if (!text) return text;
 
-  const lines = text.split('\n');
+  const normalizedHtmlTables = text.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, match => match.replace(/\r?\n+/g, ' '));
+  const lines = normalizedHtmlTables.split('\n');
   const resultLines: string[] = [];
 
   let inSectionIII = false;
