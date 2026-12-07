@@ -388,21 +388,27 @@ export const moveImagesFromToChucToSanPham = (text: string): string => {
   const lines = text.split('\n');
   const result: string[] = [];
 
+  let insideActivityTable = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
 
     // Kiểm tra hàng bảng markdown 2 cột: | col1 | col2 |
     if (trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.length > 2) {
-      // Bỏ qua dòng phân cách hoặc dòng tiêu đề
-      if (/^\|\s*:?---+\s*\|\s*:?---+\s*\|/.test(trimmed) ||
-          /^\|\s*(?:Hoạt\s*động|Tổ\s*chức)[^|]*\|\s*(?:Kết\s*quả|Sản\s*phẩm)[^|]*\|/i.test(trimmed)) {
+      // Nhận diện tiêu đề bảng hoạt động 2 cột (Tổ chức thực hiện | Sản phẩm)
+      if (/^\|\s*(?:Hoạt\s*động|Tổ\s*chức)[^|]*\|\s*(?:Kết\s*quả|Sản\s*phẩm)[^|]*\|/i.test(trimmed)) {
+        insideActivityTable = true;
+        result.push(line);
+        continue;
+      }
+      if (/^\|\s*:?---+\s*\|\s*:?---+\s*\|/.test(trimmed)) {
         result.push(line);
         continue;
       }
 
       const parts = trimmed.slice(1, -1).split('|');
-      if (parts.length >= 2) {
+      const isActivityRow = insideActivityTable && /\b(?:Bước\s*[1-4]|GV|HS|Giáo\s*viên|Học\s*sinh|Tích\s*hợp|HS\s*khuyết\s*tật)\b/i.test(parts[0] || '');
+      if (parts.length >= 2 && isActivityRow) {
         let c1 = parts[0];
         let c2 = parts.slice(1).join('|');
 
@@ -426,6 +432,9 @@ export const moveImagesFromToChucToSanPham = (text: string): string => {
           continue;
         }
       }
+      insideActivityTable = false;
+    } else {
+      insideActivityTable = false;
     }
 
     result.push(line);

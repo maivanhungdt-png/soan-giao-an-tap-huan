@@ -309,8 +309,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
               segRuns.push(new TextRun({ text: "", break: 1 }));
           }
           if (seg) {
-              // Hỗ trợ bắt tất cả các biến thể gắn thẻ ảnh [HINHANHGOC_1], [HINH_ANH_GOC_1], [IMG1], [Hình 1], ![...](...) và công thức $...$ / $$...$$
-              const parts = seg.split(/(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve|Hinh|Anh|So\s*do)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$)/gi);
+              // Hỗ trợ bắt tất cả các biến thể gắn thẻ ảnh [HINHANHGOC_1], [HINH_ANH_GOC_1], [IMG1], [Hình 1], [Biểu đồ 1], ![...](...), <img ...> và công thức $...$ / $$...$$
+              const parts = seg.split(/(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh\s*ảnh|Tranh\s*vẽ|Tranh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve|Hinh|Anh|So\s*do)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|<img\b[^>]*>|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$)/gi);
               parts.forEach(part => {
                  if (!part) return;
 
@@ -326,22 +326,33 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                  }
                  
                  let isImgTag = (part.startsWith('[') && part.endsWith(']') && /(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh|Sơ\s*đồ|Hinh|Anh|So\s*do)/i.test(part)) ||
-                                  (part.startsWith('![') && part.includes(')'));
+                                  (part.startsWith('![') && part.includes(')')) ||
+                                  /^<img\b/i.test(part);
 
                  // Tuyệt đối không coi công thức toán học, phân số, MathType là thẻ ảnh
-                 if (/MATH|CÔNG_THỨC|PHÂN_SỐ|\d+\/\d+|\$|\\frac/i.test(part)) {
+                 if (!/^<img\b/i.test(part) && /MATH|CÔNG_THỨC|PHÂN_SỐ|\d+\/\d+|\$|\\frac/i.test(part)) {
                      isImgTag = false;
                  }
 
                  if (isImgTag) {
+                     const isHtmlImg = /^<img\b/i.test(part);
+                     const htmlSrcMatch = isHtmlImg ? part.match(/src=["']([^"']+)["']/i) : null;
+                     const htmlNumMatch = isHtmlImg ? part.match(/data-img-num=["'](\d+)["']/i) : null;
+                     const htmlAltMatch = isHtmlImg ? part.match(/alt=["']([^"']*)["']/i) : null;
                      const mdMatch = part.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
                      const cleanPart = part.replace(/^[*_~`#\s]+|[*_~`#\s:.\-]+$/g, '');
-                     const rawId = (mdMatch ? mdMatch[2] : cleanPart.replace(/^!\[|^\[|\]$|\)$/g, '')).trim();
-                     console.log("[DOCX Render] Trying to embed image tag:", rawId);
+                     const rawId = (htmlSrcMatch ? htmlSrcMatch[1] : (mdMatch ? mdMatch[2] : cleanPart.replace(/^!\[|^\[|\]$|\)$/g, ''))).trim();
+                     console.log("[DOCX Render] Trying to embed image tag:", rawId.slice(0, 60));
                      
-                     const numMatch = (mdMatch ? `${mdMatch[1]} ${mdMatch[2]}` : cleanPart).match(/\d+/);
+                     const numMatch = (htmlNumMatch ? htmlNumMatch[1] : (mdMatch ? `${mdMatch[1]} ${mdMatch[2]}` : cleanPart)).match(/\d+/);
                      const num = numMatch ? numMatch[0] : '1';
-                     const cachedImg = (mdMatch ? (lookupCachedImage(mdMatch[2]) || lookupCachedImage(mdMatch[1])) : null) || lookupCachedImage(cleanPart) || lookupCachedImage(`HINHANHGOC_${num}`) || lookupCachedImage(num);
+                     const cachedImg =
+                       (htmlSrcMatch ? lookupCachedImage(htmlSrcMatch[1]) : null) ||
+                       (htmlAltMatch ? lookupCachedImage(htmlAltMatch[1]) : null) ||
+                       (mdMatch ? (lookupCachedImage(mdMatch[2]) || lookupCachedImage(mdMatch[1])) : null) ||
+                       lookupCachedImage(cleanPart) ||
+                       lookupCachedImage(`HINHANHGOC_${num}`) ||
+                       lookupCachedImage(num);
 
                      if (cachedImg?.isMathFormula || cachedImg?.latex || /CONG_THUC|MATH/i.test(cleanPart)) {
                           const formulaText = cachedImg?.latex || "";
@@ -358,20 +369,25 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
 
                      if (cachedImg && cachedImg.dataUrl) {
                           try {
-                              console.log("[DOCX Render] Success embed image:", rawId);
+                              console.log("[DOCX Render] Success embed image:", rawId.slice(0, 60));
                               const buffer = base64DataURLToArrayBuffer(cachedImg.dataUrl);
                               if (buffer && buffer.length > 0) {
-                                  let renderW = Math.round(cachedImg.width || 250);
-                                  let renderH = Math.round(cachedImg.height || 180);
-                                  if (renderW > 260) {
+                                  const isIcon = Boolean(cachedImg.isPictogramIcon) || (
+                                      Boolean(cachedImg.originalWidth && cachedImg.originalHeight) &&
+                                      (cachedImg.originalWidth || 0) <= 56 &&
+                                      (cachedImg.originalHeight || 0) <= 56
+                                  );
+                                  let renderW = Math.round(isIcon ? (cachedImg.originalWidth || cachedImg.width || 28) : (cachedImg.width || 250));
+                                  let renderH = Math.round(isIcon ? (cachedImg.originalHeight || cachedImg.height || 28) : (cachedImg.height || 180));
+                                  if (!isIcon && renderW > 260) {
                                       renderH = Math.round(renderH * (260 / renderW));
                                       renderW = 260;
                                   }
                                   segRuns.push(new ImageRun({
                                       data: buffer,
                                       transformation: {
-                                          width: Math.min(Math.max(renderW, 60), 260),
-                                          height: Math.min(Math.max(renderH, 50), 240),
+                                          width: isIcon ? Math.min(Math.max(renderW, 18), 42) : Math.min(Math.max(renderW, 60), 260),
+                                          height: isIcon ? Math.min(Math.max(renderH, 18), 42) : Math.min(Math.max(renderH, 50), 240),
                                       }
                                   }) as any);
                               } else {
@@ -391,7 +407,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                          .replace(/&quot;/g, '"')
                          .replace(/&#39;/g, "'");
 
-                     unescapedSeg = unescapedSeg.replace(/[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\u10000-\u10FFFF]/g, '');
+                     unescapedSeg = unescapedSeg.replace(/[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '');
                      unescapedSeg = repairRacToFrac(unescapedSeg);
 
                      // Use inherited color if available
@@ -422,7 +438,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
   const parseTextWithFormatting = (text: string, inheritedStyles: any = {}): any[] => {
     const runs: any[] = [];
     // Prioritize Image tags and HTML tags OVER markdown to prevent `_` or `*` from breaking image tags or tag pairs.
-    const regex = /(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh\s*ảnh|Tranh\s*vẽ|Tranh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$|<span\s+[^>]*style="[^"]*color:\s*(?:red|#ff0000|#f00|#FF0000)[^"]*"[^>]*>[\s\S]*?<\/span>|<span\s+style="color:\s*red;?">[\s\S]*?<\/span>|<font\s+[^>]*color="?(?:red|#ff0000|#f00|#FF0000)"?[^>]*>[\s\S]*?<\/font>|<font\s+color="red">[\s\S]*?<\/font>|<span\s+[^>]*style="[^"]*color:\s*blue;?"[^>]*>[\s\S]*?<\/span>|<font\s+[^>]*color="blue"[^>]*>[\s\S]*?<\/font>|<sub\s*>[\s\S]*?<\/sub\s*>|<sup\s*>[\s\S]*?<\/sup\s*>|\*\*[^\*\n\r]+\*\*|\*[^\*\n\r]+\*|_[^_\n]+_)/gi;
+    const regex = /(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh\s*ảnh|Tranh\s*vẽ|Tranh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|<img\b[^>]*>|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$|<span\s+[^>]*style="[^"]*color:\s*(?:red|#ff0000|#f00|#FF0000)[^"]*"[^>]*>[\s\S]*?<\/span>|<span\s+style="color:\s*red;?">[\s\S]*?<\/span>|<font\s+[^>]*color="?(?:red|#ff0000|#f00|#FF0000)"?[^>]*>[\s\S]*?<\/font>|<font\s+color="red">[\s\S]*?<\/font>|<span\s+[^>]*style="[^"]*color:\s*blue;?"[^>]*>[\s\S]*?<\/span>|<font\s+[^>]*color="blue"[^>]*>[\s\S]*?<\/font>|<sub\s*>[\s\S]*?<\/sub\s*>|<sup\s*>[\s\S]*?<\/sup\s*>|\*\*[^\*\n\r]+\*\*|\*[^\*\n\r]+\*|_[^_\n]+_)/gi;
     const parts = text.split(regex);
 
     parts.forEach(part => {
@@ -446,7 +462,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
 
         // 1. If it is an image tag, render it directly as an image without breaking into italics
         if ((part.startsWith('[') && part.endsWith(']') && /(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh|Sơ\s*đồ|Hinh|Anh)/i.test(part)) ||
-            (part.startsWith('![') && part.includes(')'))) {
+            (part.startsWith('![') && part.includes(')')) ||
+            /^<img\b/i.test(part)) {
             runs.push(...createTextRuns(part, matchStyles));
             return;
         } else if (part.startsWith('$$') && part.endsWith('$$')) {
@@ -547,6 +564,9 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                 ) 
               : Array.from(doc.querySelectorAll("tr"));
           
+          const rowColCounts = trs.map(tr => Array.from(tr.children).filter(c => c.tagName === 'TD' || c.tagName === 'TH').length);
+          const maxCols = Math.max(1, ...rowColCounts);
+
           docxRows = trs.map((tr, rowIndex) => {
               const cells = Array.from(tr.children).filter(c => c.tagName === 'TD' || c.tagName === 'TH');
               if (cells.length === 0) return null;
@@ -565,20 +585,30 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                       }
                       
                       const cellStyles = { ...baseStyles, size: cellFontSize, bold: isHeaderRow || baseStyles.bold };
-                      const text = td.innerHTML || "";
+                      let text = td.innerHTML || "";
+                      text = text
+                          .replace(/<\/?(?:b|strong)\b[^>]*>/gi, '**')
+                          .replace(/<\/?(?:i|em)\b[^>]*>/gi, '')
+                          .replace(/<p\b[^>]*>/gi, '')
+                          .replace(/<\/p>/gi, '<br>')
+                          .replace(/<\/?div\b[^>]*>/gi, '<br>')
+                          .replace(/&nbsp;/gi, ' ');
+                      const widthAttr = td.getAttribute("width") || htmlTd.style.width;
+                      const cellWidth = widthAttr
+                          ? (widthAttr.includes("%")
+                              ? { size: parseFloat(widthAttr || "0"), type: WidthType.PERCENTAGE }
+                              : { size: parseFloat(widthAttr || "0") * 15, type: WidthType.DXA })
+                          : { size: Math.max(1200, Math.floor(4200 / maxCols)), type: WidthType.DXA };
                       return new TableCell({
                           children: parseDocxCellContent(text.trim(), cellStyles, isHeaderRow) as any,
+                          width: cellWidth,
+                          margins: { top: 60, bottom: 60, left: 100, right: 100 },
                           borders: {
                               top: { style: BorderStyle.SINGLE, size: 1, color: "000000" },
                               bottom: { style: BorderStyle.SINGLE, size: 1, color: "000000" },
                               left: { style: BorderStyle.SINGLE, size: 1, color: "000000" },
                               right: { style: BorderStyle.SINGLE, size: 1, color: "000000" },
                           },
-                          ...(td.getAttribute("width") || htmlTd.style.width ? {
-                              width: (td.getAttribute("width") || htmlTd.style.width).includes("%") 
-                                  ? { size: parseFloat(td.getAttribute("width") || htmlTd.style.width || "0"), type: WidthType.PERCENTAGE }
-                                  : { size: parseFloat(td.getAttribute("width") || htmlTd.style.width || "0") * 15, type: WidthType.DXA }
-                          } : {})
                       });
                   })
               });
@@ -700,13 +730,14 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
 
         if (parsedRows.length === 0) return null;
 
-        // Check if this is a 2-column Activity Table (Phụ lục 4)
+        // Check if this is a 2-column Activity Table (Phụ lục 4).
+        // Không gom các bảng dữ liệu / biểu đồ tranh 2 cột thông thường (vd: | Lớp | Số cây |) thành bảng hoạt động!
         const headerRow0 = parsedRows[0];
-        const isActivityTable = (
-            headerRow0.length === 2 ||
-            /(?:tổ\s*chức\s*thực\s*hiện|hoạt\s*động)/i.test(headerRow0[0] || '') ||
-            /sản\s*phẩm/i.test(headerRow0[1] || '')
-        );
+        const hasActivityHeader =
+            /(?:tổ\s*chức\s*thực\s*hiện|hoạt\s*động\s*của\s*(?:gv|giáo\s*viên)|hoạt\s*động\s*dạy\s*học)/i.test(headerRow0[0] || '') ||
+            /(?:sản\s*phẩm|kết\s*quả\s*hoạt\s*động)/i.test(headerRow0[1] || '');
+        const hasStepRows = parsedRows.slice(1).some(r => /\bBước\s*[1-4]\s*:/i.test(r[0] || ''));
+        const isActivityTable = headerRow0.length === 2 && (hasActivityHeader || hasStepRows);
 
         if (isActivityTable) {
             // Chuẩn hóa bảng 2 cột:
@@ -830,6 +861,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
 
                     return new TableCell({
                         children: parseDocxCellContent(cellText, baseStyles, isHeaderRow) as any,
+                        width: { size: Math.floor(100 / Math.max(1, maxCols)), type: WidthType.PERCENTAGE },
+                        margins: { top: 80, bottom: 80, left: 120, right: 120 },
                         borders: {
                             top: { style: BorderStyle.SINGLE, size: 1, color: "000000" },
                             bottom: { style: BorderStyle.SINGLE, size: 1, color: "000000" },

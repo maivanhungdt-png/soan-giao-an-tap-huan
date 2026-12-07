@@ -12,6 +12,7 @@ export interface CachedImage {
   latex?: string;
   originalWidth?: number;
   originalHeight?: number;
+  isPictogramIcon?: boolean;
 }
 export const imageCache: Record<string, CachedImage> = (typeof window !== 'undefined' && (window.__globalImageCache = window.__globalImageCache || {})) || {};
 
@@ -40,6 +41,7 @@ const isValidEducationalImage = (item: CachedImage | null | undefined): boolean 
   if (item.isMathFormula) return false;
   if (item.id && (item.id.startsWith('CONG_THUC') || item.id.startsWith('MATH_'))) return false;
   if (item.dataUrl.startsWith('data:image/svg') && !(item.id && item.id.startsWith('HINHANHGOC_'))) return false;
+  if (item.isPictogramIcon) return true;
   // Ảnh công thức toán inline MathType nhỏ hoặc icon rác
   if (item.originalHeight && item.originalHeight < 55) return false;
   if (item.originalWidth && item.originalHeight && item.originalWidth < 60 && item.originalHeight < 60) return false;

@@ -1040,20 +1040,32 @@ const ContentInput: React.FC<ContentInputProps> = ({
         let realImageCounter = 0;
         let mathFormulaCounter = 0;
         const extractedPayloads = new Set<string>();
+        const payloadToTag = new Map<string, string>();
 
         const registerEducationalImage = (
             finalDataUrl: string,
             targetW: number,
-            targetH: number
+            targetH: number,
+            isPictogramIcon = false,
+            payloadKey?: string
         ): string => {
+            if (payloadKey && payloadToTag.has(payloadKey)) {
+                return payloadToTag.get(payloadKey)!;
+            }
             realImageCounter++;
             const cleanId = `HINHANHGOC_${realImageCounter}`;
             const replacementTag = `[${cleanId}]`;
+            if (payloadKey) {
+                payloadToTag.set(payloadKey, replacementTag);
+            }
 
-            const maxRenderWidth = 260;
-            const renderWidth = maxRenderWidth;
-            let renderHeight = targetH * (maxRenderWidth / (targetW || 1));
-            if (isNaN(renderHeight) || renderHeight <= 0) renderHeight = 180;
+            const renderWidth = isPictogramIcon
+                ? Math.min(Math.max(Math.round(targetW || 28), 18), 40)
+                : 260;
+            let renderHeight = isPictogramIcon
+                ? Math.min(Math.max(Math.round(targetH || 28), 18), 40)
+                : targetH * (260 / (targetW || 1));
+            if (isNaN(renderHeight) || renderHeight <= 0) renderHeight = isPictogramIcon ? 28 : 180;
 
             const cachedObj = {
                 id: cleanId,
@@ -1062,7 +1074,8 @@ const ContentInput: React.FC<ContentInputProps> = ({
                 height: renderHeight,
                 isMathFormula: false,
                 originalWidth: targetW,
-                originalHeight: targetH
+                originalHeight: targetH,
+                isPictogramIcon
             };
 
             const aliases = [
@@ -1131,6 +1144,25 @@ const ContentInput: React.FC<ContentInputProps> = ({
 
             try {
                 const { w: originalWidth, h: originalHeight } = await measureImageDimensions(rep.dataUrl);
+
+                // Bảo toàn biểu tượng (icon) nằm trong bảng biểu đồ tranh (kích thước vừa/vuông trong <td>/<th>)
+                const tagPos = html.indexOf(rep.fullTag);
+                const beforeTag = tagPos >= 0 ? html.slice(0, tagPos) : '';
+                const isInsideTableCell =
+                    beforeTag.lastIndexOf('<td') > beforeTag.lastIndexOf('</td>') ||
+                    beforeTag.lastIndexOf('<th') > beforeTag.lastIndexOf('</th>');
+                const isSquareishIcon =
+                    originalWidth >= 14 && originalHeight >= 14 &&
+                    originalWidth <= 75 && originalHeight <= 75 &&
+                    (originalWidth / Math.max(originalHeight, 1)) <= 2.4 &&
+                    (originalHeight / Math.max(originalWidth, 1)) <= 2.4;
+
+                if (isInsideTableCell && isSquareishIcon) {
+                    if (payload) extractedPayloads.add(payload);
+                    const iconTag = registerEducationalImage(rep.dataUrl, originalWidth, originalHeight, true, payload || undefined);
+                    html = html.replace(rep.fullTag, ` ${iconTag} `);
+                    continue;
+                }
 
                 // 🚨 BỘ LỌC CÔNG THỨC TOÁN & ICON RÁC:
                 // Chỉ lọc công thức nội dòng nhỏ (< 55px) hoặc icon rác (< 60x60) để KHÔNG làm mất hình vẽ, biểu đồ, hình học
