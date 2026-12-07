@@ -20,6 +20,7 @@ interface ContentInputProps {
   distFileName?: string | null;
   setDistFileName?: (val: string | null) => void;
   integrateNLS: boolean;
+  integrateATM?: boolean;
   integrateAI: boolean;
   mode?: 'full' | 'extrasOnly';
 }
@@ -245,10 +246,11 @@ const ContentInput: React.FC<ContentInputProps> = ({
   distFileName: propDistFileName,
   setDistFileName: propSetDistFileName,
   integrateNLS,
+  integrateATM = false,
   integrateAI,
   mode = 'full'
 }) => {
-  if (mode === 'extrasOnly' && !integrateNLS && !integrateAI) {
+  if (mode === 'extrasOnly' && !integrateNLS && !integrateATM && !integrateAI) {
       return null;
   }
 
@@ -492,12 +494,28 @@ const ContentInput: React.FC<ContentInputProps> = ({
               const cellTexts: string[] = [];
 
               for (const tcXml of tcMatches) {
-                const tMatches = tcXml.match(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/gi) || [];
-                let cellContent = tMatches
-                  .map(t => t.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))
-                  .join(' ')
-                  .replace(/\s+/g, ' ')
-                  .trim();
+                const pMatches = tcXml.match(/<w:p\b[\s\S]*?<\/w:p>/gi);
+                let cellContent = '';
+                if (pMatches && pMatches.length > 0) {
+                  cellContent = pMatches
+                    .map(pXml => {
+                      const tMatches = pXml.match(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/gi) || [];
+                      return tMatches
+                        .map(t => t.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))
+                        .join('')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+                    })
+                    .filter(Boolean)
+                    .join(' // ');
+                } else {
+                  const tMatches = tcXml.match(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/gi) || [];
+                  cellContent = tMatches
+                    .map(t => t.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))
+                    .join(' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                }
                 cellTexts.push(cellContent);
               }
 
@@ -1582,7 +1600,7 @@ const ContentInput: React.FC<ContentInputProps> = ({
           )}
 
           {/* Ô Upload Phụ lục 1 / PPCT */}
-          {(integrateNLS || integrateAI) && (
+          {(integrateNLS || integrateATM || integrateAI) && (
               <div className="flex flex-col h-full">
                   <UploadBox 
                       title="Tải lên Phụ lục 1 / Phụ lục 3 (Khung KHDH & PPCT)" 

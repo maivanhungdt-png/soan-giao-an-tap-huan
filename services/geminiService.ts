@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { LessonInfo, ProcessingOptions } from "../types";
 import { SYSTEM_INSTRUCTION, NLS_FRAMEWORK_DATA, GDQPAN_DATA, DISABILITY_PEDAGOGICAL_GUIDELINES } from "../constants";
+import { extractAppendix3Match, buildAtmFrameworkContext } from "../data/atmData";
 import { masterDataCsv } from "../masterData";
 import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham } from "../utils/tableFormatter";
 import { imageCache, getUniqueValidEducationalImages, lookupCachedImage } from "./imageCache";
@@ -258,8 +259,13 @@ export const generateNLSLessonPlan = async (
     "gemini-1.5-flash"
   ];
   
+  const effectiveNLS = Boolean(options.integrateNLS || options.integrateATM);
+  const appendixMatch = (effectiveNLS || options.integrateAI) && cleanDistribution
+    ? extractAppendix3Match(cleanDistribution, info.lessonTitle, cleanContent)
+    : undefined;
+
   let distributionContext = "";
-  if ((options.integrateNLS || options.integrateAI) && info.distributionContent && info.distributionContent.trim().length > 0) {
+  if ((effectiveNLS || options.integrateAI) && info.distributionContent && info.distributionContent.trim().length > 0) {
       distributionContext = `
       =========================================================
       🚨 QUY TẮC TÍCH HỢP TỪ PHÂN PHỐI CHƯƠNG TRÌNH / PHỤ LỤC 1 / PHỤ LỤC 3 (CV 5512):
@@ -268,17 +274,16 @@ export const generateNLSLessonPlan = async (
       1. Đọc tên bài học trong "NỘI DUNG GIÁO ÁN GỐC".
       2. Căn cứ vào các cột có trong bảng PPCT / Phụ lục 1 / Phụ lục 3 của bài học đó, hãy sử dụng NGUYÊN VĂN, CHÍNH XÁC:
          - Yêu cầu cần đạt (YCCĐ) theo chương trình.
-         - Nội dung cột "Năng lực số" (hoặc YCCĐ năng lực số, Các chỉ báo NLS) nếu có.
+         - Nội dung cột "Năng lực số" / "Năng lực số cốt lõi" (gồm các chỉ báo TT02 và các dòng An toàn mạng có mã ATM1–ATM8, ví dụ: ATM1 - 1.1.TC1b, ATM4 - 4.1.TC1b) nếu có.
          - Nội dung cột "Năng lực AI" (hoặc YCCĐ năng lực AI) nếu có.
          - Nội dung cột "Hoạt động AI lồng ghép" (Mục tiêu tích hợp) nếu có.
          - Nội dung cột "Mã 2422" (hoặc YCCĐ theo khung 2422) nếu có.
-      3. Đưa toàn bộ nội dung đó vào phần Mục tiêu và các Hoạt động dạy học tương ứng trong giáo án một cách hài hòa, chuẩn xác.
+      3. Đưa toàn bộ nội dung đó vào phần Mục tiêu (dưới Năng lực số) và các Hoạt động dạy học tương ứng trong giáo án một cách hài hòa, chuẩn xác.
       
       ⛔️ CÁC ĐIỀU CẤM:
-      - CẤM TUYỆT ĐỐI việc tự ý bịa thêm bất kỳ năng lực số, hoạt động AI hay mã 2422 nào mâu thuẫn với Phụ lục 1 / Phụ lục 3 / PPCT đã nạp.
+      - CẤM TUYỆT ĐỐI việc tự ý bịa thêm bất kỳ năng lực số, mã ATM hay hoạt động AI nào mâu thuẫn với Phụ lục 1 / Phụ lục 3 / PPCT đã nạp.
       - CẤM tự ý nâng cao hay thay đổi cấp độ nếu tài liệu không yêu cầu.
       - Nếu các cột NLS/AI trong bảng để trống, thực hiện tích hợp bổ sung phù hợp theo chuẩn Bộ GD&ĐT.
-      Đánh dấu mục tiêu/hoạt động này bằng dòng chữ: "(Nội dung tích hợp từ PPCT / Phụ lục)".
 
       NỘI DUNG PHÂN PHỐI CHƯƠNG TRÌNH / PHỤ LỤC 1 / PHỤ LỤC 3 (DỮ LIỆU CUNG CẤP):
       ${cleanDistribution}
@@ -341,7 +346,7 @@ export const generateNLSLessonPlan = async (
 
   // Format manual entries
   let manualContext = "";
-  if (options.integrateNLS && info.manualNLS && info.manualNLS.length > 0) {
+  if (effectiveNLS && info.manualNLS && info.manualNLS.length > 0) {
       const manualItems = info.manualNLS.map(item => `- Năng lực [${item.code} - ${item.name}]:\n  Nội dung yêu cầu: ${item.description}`).join("\n\n");
       manualContext = `
       =========================================================
@@ -444,15 +449,26 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
     : "";
 
   let nlsFrameworkContext = "";
-  if (options.integrateNLS) {
+  if (effectiveNLS) {
       nlsFrameworkContext = `
   DỮ LIỆU THAM CHIẾU KHUNG NĂNG LỰC SỐ (Chỉ sử dụng khi KHÔNG CÓ file PPCT hoặc để hiểu rõ mã năng lực trong PPCT):
   ${NLS_FRAMEWORK_DATA}
   `;
   }
 
+  let atmContext = "";
+  if (options.integrateATM) {
+      atmContext = buildAtmFrameworkContext(info.subject, info.grade, {
+        selectedAtmGroups: options.selectedAtmGroups,
+        atmSyncMode: options.atmSyncMode,
+        appendixMatch,
+        useRedHtmlSpan: true
+      });
+  }
+
   const activeIntegrations: string[] = [];
   if (options.integrateNLS) activeIntegrations.push("Năng lực số (NLS)");
+  if (options.integrateATM) activeIntegrations.push("An toàn mạng toàn diện (ATM trong NLS)");
   if (options.integrateAI) activeIntegrations.push("Năng lực Trí tuệ nhân tạo (AI)");
   if (options.integrateDisability) activeIntegrations.push("Giáo dục hòa nhập (HS khuyết tật)");
   if (options.integrateGDQPAN) activeIntegrations.push("Giáo dục quốc phòng và an ninh (GDQP-AN)");
@@ -488,8 +504,8 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
       1. Kiến thức: YCCĐ theo chương trình GDPT 2018.
       2. Năng lực: TUYỆT ĐỐI KHÔNG GHI NĂNG LỰC CHUNG. CHỈ CÓ:
          - a) Năng lực đặc thù (hoặc Năng lực môn học)
-         ${options.integrateNLS ? '- b) Năng lực số (NLS): ĐÃ CÓ TIÊU ĐỀ NÊN TUYỆT ĐỐI KHÔNG GHI LẶP LẠI chữ "Tích hợp năng lực số:". Ghi TRỰC TIẾP nội dung chỉ báo bằng chữ màu đỏ: <span style="color: red;">*[Nội dung chỉ báo & yêu cầu cần đạt] (Mã chỉ báo)*</span>.' : ''}
-         ${options.integrateAI ? `- ${options.integrateNLS ? 'c)' : 'b)'} Năng lực trí tuệ nhân tạo (AI): ĐÃ CÓ TIÊU ĐỀ NÊN TUYỆT ĐỐI KHÔNG GHI LẶP LẠI chữ "Tích hợp năng lực AI:". Ghi TRỰC TIẾP nội dung bằng chữ màu đỏ: <span style="color: red;">*[Mã YCCĐ] [Nội dung YCCĐ cụ thể]*</span>.` : ''}
+         ${effectiveNLS ? `- b) Năng lực số (NLS): ĐÃ CÓ TIÊU ĐỀ NÊN TUYỆT ĐỐI KHÔNG GHI LẶP LẠI chữ "Tích hợp năng lực số:". Ghi TRỰC TIẾP nội dung chỉ báo bằng chữ màu đỏ: <span style="color: red;">*[Nội dung chỉ báo & yêu cầu cần đạt] (Mã chỉ báo)*</span>.${options.integrateATM ? ' Khi có ATM ghi rõ dòng: <span style="color: red;">*ATM[Số] - [Mã NLS]: [YCCĐ An toàn mạng theo cấu trúc A-B-C khớp Phụ lục 3]*</span>.' : ''}` : ''}
+         ${options.integrateAI ? `- ${effectiveNLS ? 'c)' : 'b)'} Năng lực trí tuệ nhân tạo (AI): ĐÃ CÓ TIÊU ĐỀ NÊN TUYỆT ĐỐI KHÔNG GHI LẶP LẠI chữ "Tích hợp năng lực AI:". Ghi TRỰC TIẾP nội dung bằng chữ màu đỏ: <span style="color: red;">*[Mã YCCĐ] [Nội dung YCCĐ cụ thể]*</span>.` : ''}
       3. Phẩm chất: Các phẩm chất cốt lõi gắn liền với bài học (Chăm chỉ, Trung thực, Trách nhiệm...).
       ${options.integrateDisability ? `* 🚨 VỊ TRÍ GIÁO DỤC HÒA NHẬP: Đặt ở CUỐI CÙNG của mục "3. Phẩm chất:" (sau khi đã liệt kê xong các phẩm chất):\n<span style="color: red;">*Tích hợp giáo dục hòa nhập:\n${info.selectedDisabilities?.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDELINES[d]?.name || `HS khuyết tật ${d}`}: [Mục tiêu điều chỉnh riêng]`).join('\n') || '         - HS khuyết tật: [Mục tiêu điều chỉnh]*'}*</span>` : ''}
     - PHẦN THIẾT BỊ DẠY HỌC VÀ HỌC LIỆU: Phải giống với Phụ lục 1 và 3 theo danh mục Thông tư 38 của Bộ GD&ĐT, chỉ thêm Ti vi (hoặc máy chiếu) vào Phụ lục 4. Trình bày theo 2 mục: 1. Giáo viên (Thiết bị theo TT 38, Ti vi, bài giảng...) và 2. Học sinh (SGK, đồ dùng học tập...) hoặc 1. Thiết bị dạy học; 2. Học liệu.
@@ -525,6 +541,8 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
     userPromptText += `
     CÁC DỮ LIỆU BỔ SUNG ĐỂ TÍCH HỢP:
     ${distributionContext}
+
+    ${atmContext}
 
     ${aiTableContext}
 
@@ -606,7 +624,7 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
     
     [ĐÁNH DẤU TÍCH HỢP - CHỈ TÍCH HỢP ĐÚNG CÁC LOẠI ĐÃ ĐƯỢC CHỌN: ${activeListStr}]
     🚨 QUY TẮC BẮT BUỘC: BẠN CHỈ ĐƯỢC TÍCH HỢP CÁC LOẠI ĐÃ TÍCH CHỌN DƯỚI ĐÂY. TUYỆT ĐỐI CẤM KHÔNG ĐƯỢC TỰ Ý TÍCH HỢP LAN MAN BẤT KỲ LOẠI NÀO KHÁC NGOÀI DANH SÁCH:
-    ${options.integrateNLS ? '- NLS: <span style="color: red;">*Tích hợp năng lực số: [Nội dung & hành động] (Mã chỉ báo: NLS_...)*</span>' : '- NLS: KHÔNG TÍCH HỢP (TUYỆT ĐỐI CẤM đưa nội dung, mục tiêu hoặc chỉ báo NLS vào giáo án)'}
+    ${effectiveNLS ? `- NLS${options.integrateATM ? ' & ATM' : ''}: <span style="color: red;">*Tích hợp năng lực số: [Nội dung & hành động] (Mã chỉ báo: ...)*</span>${options.integrateATM ? ' và/hoặc <span style="color: red;">*Tích hợp NLS - An toàn mạng (ATM... - Mã ...): [Tình huống giả định/nhiệm vụ thực hành cụ thể]*</span>' : ''}` : '- NLS: KHÔNG TÍCH HỢP (TUYỆT ĐỐI CẤM đưa nội dung, mục tiêu hoặc chỉ báo NLS vào giáo án)'}
     ${options.integrateAI ? '- AI: <span style="color: red;">*Tích hợp năng lực AI: [Nhiệm vụ lồng ghép AI] (Mã chỉ báo: AI_...)*</span>' : '- AI: KHÔNG TÍCH HỢP (TUYỆT ĐỐI CẤM đưa nội dung, mục tiêu hoặc nhiệm vụ AI vào giáo án)'}
     ${options.integrateGDQPAN ? '- GDQPAN: <span style="color: red;">*Tích hợp Lồng ghép GDQP-AN: [Nội dung GDQPAN] (Chủ đề: ...)*</span>' : '- GDQPAN: KHÔNG TÍCH HỢP (TUYỆT ĐỐI CẤM đưa nội dung GDQPAN vào giáo án)'}
     ${options.integrateDisability ? '- HSKT: <span style="color: red;">*Tích hợp giáo dục hòa nhập (HS khuyết tật [Tên dạng khuyết tật]): [Nội dung điều chỉnh riêng biệt]*</span>' : '- HSKT: KHÔNG TÍCH HỢP (TUYỆT ĐỐI CẤM đưa Giáo dục hòa nhập vào giáo án)'}
@@ -830,6 +848,8 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
     const discoveredCode = nlsCodeMatch ? nlsCodeMatch[1].trim() : '';
 
     const integrationKeywords = [
+      'Tích hợp NLS - An toàn mạng',
+      'Tích hợp an toàn mạng',
       'Tích hợp năng lực số',
       'Tích hợp năng lực AI',
       'Tích hợp giáo dục hòa nhập',
@@ -856,6 +876,12 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
         }
         return `<span style="color: red;">*${clean}*</span>`;
       });
+    });
+
+    // Bôi đỏ các dòng ATM1–ATM8 (VD: ATM1 - 1.1.TC1b: ...) nếu chưa được bọc thẻ span màu đỏ
+    text = text.replace(/(?<!<span[^>]*>)(?:^\s*[\-\*•]?\s*\*?)(ATM\s*[1-8]\s*[-–—]\s*\d\.\d\.[^\n\r<*|]+)(?:\*+)?/gmi, (_m, content) => {
+      const clean = content.trim().replace(/^\*+|\*+$/g, '');
+      return `<span style="color: red;">*${clean}*</span>`;
     });
 
     // Khôi phục bảng Biểu đồ tranh gốc (<table> chứa icon + chú thích) trước khi kiểm tra ảnh sót

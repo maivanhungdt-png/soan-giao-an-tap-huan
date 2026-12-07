@@ -73,6 +73,9 @@ export interface LessonInfo {
 
 export interface ProcessingOptions {
   integrateNLS: boolean;
+  integrateATM?: boolean;
+  atmSyncMode?: 'sync_pl3' | 'always';
+  selectedAtmGroups?: string[];
   integrateAI: boolean;
   integrateDisability: boolean;
   integrateGDQPAN?: boolean;

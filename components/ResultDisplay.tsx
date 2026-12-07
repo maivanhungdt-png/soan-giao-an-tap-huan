@@ -180,6 +180,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
 
     // 8. Auto wrap uncolored integration lines with red span
     clean = clean.replace(/(?<!<span[^>]*>)(^\s*[\-\*•]?\s*\*Tích hợp[^\n<]+)/gm, '<span style="color: red;">$1</span>');
+    clean = clean.replace(/(?<!<span[^>]*>)(^\s*[\-\*•]?\s*\*?ATM\s*[1-8]\s*[-–—]\s*\d\.\d\.[^\n<]+)/gmi, '<span style="color: red;">$1</span>');
 
     if (format !== 'no_table') {
       // 9. Đối với giáo án 2 cột: Bỏ hoàn toàn 2 mục "c) Sản phẩm" và "d) Tổ chức thực hiện" (hoặc "c) Tổ chức thực hiện") ở phía trên bảng
@@ -456,6 +457,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
         if (!matchStyles.color && (
             lowerPart.includes('*tích hợp') || 
             lowerPart.includes('tích hợp năng lực') || 
+            lowerPart.includes('an toàn mạng') ||
+            /\batm\s*[1-8]\b/i.test(part) ||
             lowerPart.includes('tích hợp giáo dục hòa nhập') || 
             lowerPart.includes('tích hợp lồng ghép gdqp') ||
             lowerPart.includes('tích hợp stem')

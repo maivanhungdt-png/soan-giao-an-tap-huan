@@ -15,6 +15,7 @@ import {
   verifyLicenseWithServer,
   getLicenseTypeName 
 } from './services/licenseService';
+import { ATM_GROUPS } from './data/atmData';
 import { ManualNLSEntry, ManualAIEntry } from './types';
 import { generateNLSLessonPlan } from './services/geminiService';
 import AutoGenerateInput from './components/AutoGenerateInput';
@@ -120,6 +121,9 @@ const App: React.FC = () => {
   // State for Options
   const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(false);
   const [integrateNLS, setIntegrateNLS] = useState(true);
+  const [integrateATM, setIntegrateATM] = useState(true);
+  const [atmSyncMode, setAtmSyncMode] = useState<'sync_pl3' | 'always'>('sync_pl3');
+  const [selectedAtmGroups, setSelectedAtmGroups] = useState<string[]>([]);
   const [integrateAI, setIntegrateAI] = useState(false);
   const [integrateDisability, setIntegrateDisability] = useState(false);
   const [integrateGDQPAN, setIntegrateGDQPAN] = useState(false);
@@ -165,7 +169,7 @@ const App: React.FC = () => {
        }
     }
 
-    if (!integrateNLS && !integrateAI && !integrateDisability && !integrateGDQPAN && !integrateSTEM && !isAutoGenerate) {
+    if (!integrateNLS && !integrateATM && !integrateAI && !integrateDisability && !integrateGDQPAN && !integrateSTEM && !isAutoGenerate) {
       setError("Vui lòng chọn ít nhất 1 loại chức năng để xử lý.");
       return;
     }
@@ -181,8 +185,8 @@ const App: React.FC = () => {
             subject, 
             grade, 
             content: lessonContent,
-            distributionContent: (integrateNLS || integrateAI) ? distributionContent : undefined,
-            manualNLS: integrateNLS ? manualNLSEntries : undefined,
+            distributionContent: (integrateNLS || integrateATM || integrateAI) ? distributionContent : undefined,
+            manualNLS: (integrateNLS || integrateATM) ? manualNLSEntries : undefined,
             manualAI: integrateAI ? manualAIEntries : undefined,
             isEnglish,
             selectedDisabilities: integrateDisability ? selectedDisabilities : undefined,
@@ -196,6 +200,9 @@ const App: React.FC = () => {
         },
         { 
             integrateNLS, 
+            integrateATM,
+            atmSyncMode,
+            selectedAtmGroups,
             integrateAI, 
             integrateDisability, 
             integrateGDQPAN, 
@@ -369,7 +376,7 @@ const App: React.FC = () => {
                   </div>
                   <div className="flex items-center space-x-2 shrink-0">
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-900 border border-blue-200/60">
-                      Đã chọn: {[integrateNLS, integrateAI, integrateSTEM, integrateDisability, integrateGDQPAN].filter(Boolean).length}
+                      Đã chọn: {[integrateNLS, integrateATM, integrateAI, integrateSTEM, integrateDisability, integrateGDQPAN].filter(Boolean).length}
                     </span>
                     {isIntegrationsOpen ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
                   </div>
@@ -390,7 +397,27 @@ const App: React.FC = () => {
                             />
                             <div className="min-w-0">
                                 <span className="block text-xs font-bold text-slate-800">Năng lực số (NLS)</span>
-                                <span className="block text-[10px] text-slate-500 mt-0.5 leading-tight">Khung NLS GDPT 2018 (Chỉ báo & nội dung)</span>
+                                <span className="block text-[10px] text-slate-500 mt-0.5 leading-tight">Khung NLS TT02/2025 & CV 3456</span>
+                            </div>
+                        </label>
+
+                         <label className={`flex items-start p-2.5 rounded-xl border cursor-pointer transition-all ${integrateATM ? 'border-red-700 bg-red-50/60 shadow-2xs' : 'border-slate-200 hover:border-slate-300 bg-white'}`}>
+                            <div className={`w-4 h-4 rounded border flex items-center justify-center mr-2 mt-0.5 shrink-0 transition-colors ${integrateATM ? 'bg-red-700 border-red-700' : 'bg-white border-slate-300'}`}>
+                              {integrateATM && <Check className="text-white w-2.5 h-2.5 stroke-[3]" />}
+                            </div>
+                            <input 
+                              type="checkbox" 
+                              checked={integrateATM}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setIntegrateATM(checked);
+                                if (checked && !integrateNLS) setIntegrateNLS(true);
+                              }}
+                              className="hidden" 
+                            />
+                            <div className="min-w-0">
+                                <span className="block text-xs font-bold text-slate-800">An toàn mạng (ATM)</span>
+                                <span className="block text-[10px] text-slate-500 mt-0.5 leading-tight">Tích hợp trong NLS (ATM1–ATM8) · Khớp PL3</span>
                             </div>
                         </label>
 
@@ -472,6 +499,80 @@ const App: React.FC = () => {
                             </div>
                         </label>
                     </div>
+
+                    {/* Cấu hình An toàn mạng (ATM) trong Năng lực số */}
+                    {integrateATM && (
+                      <div className="p-2.5 bg-red-50/50 rounded-xl border border-red-200/80 space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-red-900 flex items-center">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-700 mr-2"></span>
+                            Tích hợp An toàn mạng toàn diện (ATM1–ATM8 · Tất cả các môn):
+                          </span>
+                          <div className="flex items-center space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setAtmSyncMode('sync_pl3')}
+                              className={`text-[11px] px-2 py-1 rounded-lg font-medium transition-all ${
+                                atmSyncMode === 'sync_pl3'
+                                  ? 'bg-red-700 text-white shadow-2xs'
+                                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              Khớp Phụ lục 3
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAtmSyncMode('always')}
+                              className={`text-[11px] px-2 py-1 rounded-lg font-medium transition-all ${
+                                atmSyncMode === 'always'
+                                  ? 'bg-red-700 text-white shadow-2xs'
+                                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              Luôn lồng ghép ATM
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedAtmGroups([])}
+                            className={`text-[10.5px] px-2 py-0.5 rounded-md border font-medium transition-all ${
+                              selectedAtmGroups.length === 0
+                                ? 'bg-red-700 text-white border-red-700'
+                                : 'bg-white text-slate-600 border-slate-200 hover:border-red-300'
+                            }`}
+                          >
+                            Tự động theo bài & PL3
+                          </button>
+                          {ATM_GROUPS.map((grp) => {
+                            const active = selectedAtmGroups.includes(grp.code);
+                            return (
+                              <button
+                                key={grp.code}
+                                type="button"
+                                title={`${grp.code}: ${grp.name}`}
+                                onClick={() => {
+                                  setSelectedAtmGroups(prev =>
+                                    prev.includes(grp.code) ? prev.filter(c => c !== grp.code) : [...prev, grp.code]
+                                  );
+                                }}
+                                className={`text-[10.5px] px-2 py-0.5 rounded-md border font-semibold transition-all ${
+                                  active
+                                    ? 'bg-red-700 text-white border-red-700'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:border-red-300'
+                                }`}
+                              >
+                                {grp.code}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[10px] text-red-900/75 leading-snug">
+                          • <b>Khớp Phụ lục 3:</b> Nếu file Phụ lục 3 có mã ATM (VD: ATM1 - 1.1.TC1b) sẽ lấy chính xác 100%; nếu bài không phân công ATM trong PL3 đã gán ATM thì giữ nguyên không bịa thêm; nếu PL3 chưa có ATM hoặc không tải PL3 sẽ tự chọn nhóm ATM phù hợp môn học.
+                        </p>
+                      </div>
+                    )}
 
                     {/* Format Layout Selector (Kẻ bảng 2 cột vs Không kẻ bảng) */}
                     <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -568,6 +669,7 @@ const App: React.FC = () => {
                         distFileName={distFileName}
                         setDistFileName={setDistFileName}
                         integrateNLS={integrateNLS}
+                        integrateATM={integrateATM}
                         integrateAI={integrateAI}
                         mode="extrasOnly"
                     />
@@ -583,6 +685,7 @@ const App: React.FC = () => {
                     distFileName={distFileName}
                     setDistFileName={setDistFileName}
                     integrateNLS={integrateNLS}
+                    integrateATM={integrateATM}
                     integrateAI={integrateAI}
                 />
             )}
@@ -596,7 +699,7 @@ const App: React.FC = () => {
             )}
 
             {/* Manual NLS Input Section - Only show if integrate NLS is checked */}
-            {integrateNLS && (
+            {(integrateNLS || integrateATM) && (
                 <ManualNLSInput 
                     entries={manualNLSEntries}
                     setEntries={setManualNLSEntries}
