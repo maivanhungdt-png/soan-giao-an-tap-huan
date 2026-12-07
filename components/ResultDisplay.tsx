@@ -35,6 +35,7 @@ import { EducationalImageRenderer } from './EducationalImageRenderer';
 import { detectDiagramType, generateEducationalDiagramSvg, convertSvgToPngDataUrl } from '../utils/diagramGenerator';
 import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham } from '../utils/tableFormatter';
 import { repairRacToFrac, autoConvertPlainTextToLatex, convertMathImageTagsToLatex, ensureFormulasAreProperLatex, ensureSpaceAroundMath } from '../utils/mathFormatter';
+import { parseLatexToDocxMath } from '../utils/mathDocxParser';
 
 interface ResultDisplayProps {
   result: string | null;
@@ -308,10 +309,21 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
               segRuns.push(new TextRun({ text: "", break: 1 }));
           }
           if (seg) {
-              // Hỗ trợ bắt tất cả các biến thể gắn thẻ ảnh [HINHANHGOC_1], [HINH_ANH_GOC_1], [IMG1], [Hình 1], ![...](...), v.v.
-              const parts = seg.split(/(\[[\s\S]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve|Hinh|Anh|So\s*do)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\))/gi);
+              // Hỗ trợ bắt tất cả các biến thể gắn thẻ ảnh [HINHANHGOC_1], [HINH_ANH_GOC_1], [IMG1], [Hình 1], ![...](...) và công thức $...$ / $$...$$
+              const parts = seg.split(/(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve|Hinh|Anh|So\s*do)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$)/gi);
               parts.forEach(part => {
                  if (!part) return;
+
+                 if ((part.startsWith('$$') && part.endsWith('$$') && part.length > 4) ||
+                     (part.startsWith('$') && part.endsWith('$') && part.length > 2)) {
+                     const omml = parseLatexToDocxMath(part, { size: styles.size || 28, color: styles.color });
+                     if (omml) {
+                         segRuns.push(omml);
+                         return;
+                     }
+                     segRuns.push(new TextRun({ text: part.trim(), font: "Times New Roman", size: styles.size || 28, italics: true, color: styles.color }));
+                     return;
+                 }
                  
                  let isImgTag = (part.startsWith('[') && part.endsWith(']') && /(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|Hình|Ảnh|Sơ\s*đồ|Hinh|Anh|So\s*do)/i.test(part)) ||
                                   (part.startsWith('![') && part.includes(')'));
@@ -333,7 +345,12 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                      if (cachedImg?.isMathFormula || cachedImg?.latex || (cachedImg?.originalHeight && cachedImg.originalHeight <= 95 && (cachedImg.originalWidth || 0) <= 650) || /CONG_THUC|MATH/i.test(cleanPart)) {
                           const formulaText = cachedImg?.latex || "";
                           if (formulaText) {
-                              segRuns.push(new TextRun({ text: ` ${formulaText} `, font: "Times New Roman", size: styles.size || 28 }));
+                              const omml = parseLatexToDocxMath(formulaText, { size: styles.size || 28, color: styles.color });
+                              if (omml) {
+                                  segRuns.push(omml);
+                              } else {
+                                  segRuns.push(new TextRun({ text: ` ${formulaText} `, font: "Times New Roman", size: styles.size || 28 }));
+                              }
                           }
                           return;
                      }
@@ -1461,12 +1478,12 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
           </button>
         </div>
 
-        {/* Mẹo chuyển đổi MathType trong Word */}
+        {/* Thông báo công thức toán OMML trực quan chuẩn Word */}
         <div className="mt-2 max-w-xl text-left bg-slate-800/80 border border-slate-700/60 rounded-xl p-3 text-xs text-slate-300 flex items-start gap-2.5">
           <span className="text-base leading-none mt-0.5">📐</span>
           <div>
-            <span className="font-semibold text-amber-300">Công thức chuẩn LaTeX (Tương thích 100% MathType): </span>
-            Sau khi tải file Word về, Thầy/Cô mở file trong Word, nhấn <kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-600 rounded text-amber-200 font-mono text-[11px]">Ctrl + A</kbd> (chọn tất cả) rồi bấm <kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-600 rounded text-amber-200 font-mono text-[11px]">Alt + \</kbd> (hoặc vào tab <span className="text-white font-medium">MathType &gt; Toggle TeX</span> / <span className="text-white font-medium">Convert Equations</span>) để chuyển đổi toàn bộ công thức sang MathType tự động không bị lỗi.
+            <span className="font-semibold text-amber-300">Công thức toán trực quan chuẩn Word (OMML): </span>
+            Toàn bộ phân số, căn thức, lũy thừa, hệ phương trình, góc, ký hiệu toán học đã được dựng sẵn thành Equation chuẩn của Microsoft Word. Thầy/Cô tải file <span className="text-white font-medium">.docx</span> về mở là hiển thị trực quan ngay và có thể bấm trực tiếp vào công thức để chỉnh sửa.
           </div>
         </div>
       </div>
