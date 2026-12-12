@@ -404,7 +404,7 @@ export const generateNLSLessonPlan = async (
 ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDELINES[d]?.name || `HS khuyết tật ${d}`}: [Mục tiêu cụ thể đã giảm tải/điều chỉnh riêng cho dạng này]`).join('\n')}*</span>
 
       2. TRONG PHẦN II. TIẾN TRÌNH DẠY HỌC (CÁC HOẠT ĐỘNG):
-         - Trong các Hoạt động dạy học (trong Cột 1 hoặc Cột 2 của bảng 2 cột), khi có điều chỉnh giáo dục hòa nhập, BẮT BUỘC dùng thẻ <br> để xuống dòng bên trong ô bảng (TUYỆT ĐỐI KHÔNG DÙNG PHÍM ENTER / DẤU XUỐNG DÒNG THẬT VÌ SẼ LÀM GÃY BẢNG):
+         - Trong các Hoạt động dạy học, khi có điều chỉnh giáo dục hòa nhập, BẮT BUỘC đặt tại CỘT 1 ("Tổ chức thực hiện") và dùng thẻ <br> để xuống dòng bên trong ô bảng (TUYỆT ĐỐI KHÔNG đặt ở Cột 2 "Sản phẩm", KHÔNG DÙNG DẤU XUỐNG DÒNG THẬT):
          <span style="color: red;">*Tích hợp giáo dục hòa nhập:<br>${info.selectedDisabilities.map(d => `- ${DISABILITY_PEDAGOGICAL_GUIDELINES[d]?.name || `HS khuyết tật ${d}`}: [Biện pháp hỗ trợ/nhiệm vụ học tập điều chỉnh riêng]`).join('<br>')}*</span>
          - Dùng chữ màu đỏ <span style="color: red;">...</span>, TUYỆT ĐỐI KHÔNG GẠCH CHÂN.
       =========================================================
@@ -438,8 +438,8 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
       1. TÊN BÀI HỌC: Vẫn ghi tên bài dạy chuẩn nhưng mở ngoặc: (${stemLabel})
          Ví dụ: # BÀI 5: ĐỊNH DẠNG VĂN BẢN VÀ BẢNG BIỂU (${stemLabel})
       2. HOẠT ĐỘNG STEM TRONG TIẾN TRÌNH:
-         - Toàn bộ nội dung hướng dẫn hoạt động STEM (Thiết kế chế tạo sản phẩm, ứng dụng giải quyết vấn đề thực tế, quy trình kỹ thuật/khoa học/công nghệ/toán) BẮT BUỘC ĐƯỢC GHÉP VÀO HOẠT ĐỘNG VẬN DỤNG.
-         - Trong Hoạt động Vận dụng, nêu rõ bằng chữ màu đỏ: <span style="color: red;">*Tích hợp STEM: [Thử thách/Nhiệm vụ thiết kế sản phẩm của HS, Tiêu chí đánh giá sản phẩm]</span>.
+         - Nội dung hướng dẫn tổ chức hoạt động STEM (GV giao thử thách, HS thiết kế chế tạo sản phẩm, quy trình kỹ thuật/khoa học/công nghệ/toán) BẮT BUỘC ĐƯỢC ĐẶT TẠI CỘT 1 ("Tổ chức thực hiện") của Hoạt động Vận dụng; sản phẩm kết quả tương ứng đặt ở Cột 2 ("Sản phẩm").
+         - Trong Cột 1 của Hoạt động Vận dụng, nêu rõ bằng chữ màu đỏ: <span style="color: red;">*Tích hợp STEM: [Thử thách/Nhiệm vụ thiết kế sản phẩm của HS, Tiêu chí đánh giá sản phẩm]</span>.
       =========================================================
       `;
   }
@@ -604,7 +604,7 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
       | :--- | :--- |
       | Gồm 4 bước (chỉ đặt ở Cột 1, đúng 1 dấu * + in đậm tên bước): * **Bước 1: Chuyển giao nhiệm vụ:** [Nhiệm vụ GV giao & HS tiếp nhận]<br>* **Bước 2: Thực hiện nhiệm vụ:** [HS thực hiện, thảo luận; GV quan sát hỗ trợ]<br>* **Bước 3: Báo cáo, thảo luận:** [HS trình bày bảng/báo cáo, cả lớp theo dõi, nhận xét, đối chiếu]<br>* **Bước 4: Kết luận, nhận định:** [GV chốt kiến thức và phương pháp] | Toàn bộ sản phẩm, lời giải chi tiết các bài tập, câu trả lời đầy đủ của HS (TUYỆT ĐỐI KHÔNG để Bước 1..4 hay các câu hành động như "- HS tiếp nhận nhiệm vụ...", "- HS thảo luận...", "- HS trình bày bảng...", "- HS cả lớp theo dõi, đối chiếu..." ở cột này) |
     `}
-    - VỊ TRÍ TÍCH HỢP: Sử dụng lúc nào trong bài học thì ghi trực tiếp vào chỗ đó trong tiến trình mỗi hoạt động (gắn liền vào hành động của GV/HS, dùng chữ màu đỏ <span style="color: red;">*Tích hợp...</span>).
+    - VỊ TRÍ TÍCH HỢP (BẮT BUỘC TUYỆT ĐỐI): Mọi nội dung tích hợp (NLS, An toàn mạng ATM, Năng lực AI, STEM, GDQP-AN, HS khuyết tật) trong các hoạt động dạy học BẮT BUỘC phải được đưa đầy đủ (KHÔNG ĐƯỢC BỎ SÓT) vào CỘT 1 ("Tổ chức thực hiện") của bảng 2 cột — gắn liền vào hành động của GV/HS, dùng chữ màu đỏ <span style="color: red;">*Tích hợp...</span>; TUYỆT ĐỐI CẤM đặt nội dung tích hợp vào Cột 2 ("Sản phẩm").
     - KHÔNG chia thời lượng từng hoạt động.
     - BẢNG CON / BẢNG SỐ LIỆU / BIỂU ĐỒ TRANH NẰM TRONG CỘT: Bắt buộc dùng HTML \`<table><tr><td>...</td></tr></table>\` với \`style="font-size: 10pt; width: 100%;"\`. TUYỆT ĐỐI KHÔNG dùng ký tự markdown | | | bên trong bảng 2 cột vì sẽ làm biến dạng cấu trúc 2 cột.
       + 🚨 BẢO TOÀN 100% BẢNG THỐNG KÊ VÀ BIỂU ĐỒ TRANH TRONG GIÁO ÁN GỐC: Mọi bảng con \`<table>...</table>\` và biểu đồ tranh (gồm từng hàng đối tượng và số lượng mã \`[HINHANHGOC_...]\` lặp lại đúng từng hàng kèm chú thích "Mỗi [HINHANHGOC_...] ứng với ...") BẮT BUỘC phải giữ nguyên đầy đủ 100% các hàng/cột và số lượng biểu tượng bằng thẻ HTML \`<table>...</table>\`, TUYỆT ĐỐI KHÔNG tóm tắt thành câu văn!
@@ -921,8 +921,8 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
     // Đảm bảo tất cả các hoạt động (đặc biệt Luyện tập và Vận dụng) đều nằm trong bảng 2 cột và không bị vỡ hàng
     if (options.layoutFormat !== 'no_table') {
       text = ensureAllActivitiesInTwoColumnTable(text);
-      // Bỏ hoàn toàn các mục c) Sản phẩm và d) Tổ chức thực hiện trước bảng theo đúng hình thức Ảnh 2
-      text = text.replace(/(?:\n|^)[ \t]*(?:\*\*)?[cd]\s*[\)\.:\-][ \t]*(?:Sản\s*phẩm|Tổ\s*chức\s*thực\s*hiện|Tiến\s*trình\s*hoạt\s*động)[ \t]*:?[ \t]*[^\n|]*(?=\n|$)/gi, '');
+      // Bỏ hoàn toàn các mục c) Sản phẩm và d) Tổ chức thực hiện trước bảng theo đúng hình thức Ảnh 2 (không xóa nếu chứa dòng Tích hợp)
+      text = text.replace(/(?:\n|^)[ \t]*(?:\*\*)?[cd]\s*[\)\.:\-][ \t]*(?:Sản\s*phẩm|Tổ\s*chức\s*thực\s*hiện|Tiến\s*trình\s*hoạt\s*động)[ \t]*:?[ \t]*(?!.*Tích\s*hợp)[^\n|]*(?=\n|$)/gi, '');
       // Chuẩn hóa dòng tiêu đề bảng thành: | Tổ chức thực hiện | Sản phẩm |
       text = text.replace(/\|\s*(?:Hoạt\s*động\s*của\s*GV\s*và\s*HS\s*(?:\([^)]*\))?|Hoạt\s*động\s*của\s*giáo\s*viên\s*và\s*học\s*sinh|Tổ\s*chức\s*thực\s*hiện|Tổ\s*chức\s*hoạt\s*động)\s*\|\s*(?:Sản\s*phẩm\s*dự\s*kiến|Sản\s*phẩm\s*học\s*tập|Sản\s*phẩm|Kết\s*quả\s*hoạt\s*động|Kết\s*quả)\s*\|/gi, '| Tổ chức thực hiện | Sản phẩm |');
       // Chuyển toàn bộ các bức tranh, hình vẽ học liệu từ Cột 1 (Tổ chức thực hiện) sang Cột 2 (Sản phẩm)

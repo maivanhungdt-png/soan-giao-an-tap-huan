@@ -33,7 +33,7 @@ import FileSaver from 'file-saver';
 import { imageCache, lookupCachedImage, getUniqueValidEducationalImages } from '../services/imageCache';
 import { EducationalImageRenderer } from './EducationalImageRenderer';
 import { detectDiagramType, generateEducationalDiagramSvg, convertSvgToPngDataUrl } from '../utils/diagramGenerator';
-import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell, relocateAndSanitizeActivityCells, repairLineBoldDelimiters } from '../utils/tableFormatter';
+import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell, relocateAndSanitizeActivityCells, repairLineBoldDelimiters, isIntegrationLine } from '../utils/tableFormatter';
 import { repairRacToFrac, autoConvertPlainTextToLatex, convertMathImageTagsToLatex, ensureFormulasAreProperLatex, ensureSpaceAroundMath } from '../utils/mathFormatter';
 import { parseLatexToDocxMath } from '../utils/mathDocxParser';
 import { sanitizeMathAcrossText } from '../utils/mathSanitizer';
@@ -137,7 +137,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     // 7d. REPOSITIONING GUARANTEE: Move any "Tích hợp giáo dục hòa nhập" in Section I (Mục tiêu) to the END of "3. Phẩm chất:"
     const phamChatRegex = /(\*\*(?:3\.\s*)?Phẩm\s*chất:?\*\*|(?:^|\n)\s*(?:3\.\s*)?Phẩm\s*chất:?)/i;
     const thietBiRegex = /(\*\*(?:II|2)\.\s*Thiết\s*bị\s*dạy\s*học[^\n]*\*\*|(?:^|\n)\s*(?:#{1,3}\s*)?(?:II|2)\.?\s*Thiết\s*bị\s*dạy\s*học)/i;
-    const disBlockRegex = /(?:<span[^>]*>)?\s*(?:[•\-\*]\s*)?\*?Tích\s*hợp\s*giáo\s*dục\s*hòa\s*nhập[:\s][\s\S]*?(?:<\/span>|\*(?=\n\s*(?:\*\*|#|[1-3]\.)))/i;
+    const disBlockRegex = /(?:<span[^>]*>)?\s*(?:[•\-\*]\s*)?\*?Tích\s*hợp\s*giáo\s*dục\s*hòa\s*nhập[:\s\(][\s\S]*?(?:<\/span>|\*(?=\n\s*(?:\*\*|#|[1-3]\.|[a-e]\)\s*Năng\s*lực|\*?Tích\s*hợp\s*(?!giáo\s*dục\s*hòa\s*nhập)|\*?ATM\s*[1-8])))/i;
 
     const pcMatch = clean.match(phamChatRegex);
     const tbMatch = clean.match(thietBiRegex);
@@ -147,14 +147,23 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
         // If the disability block appears BEFORE "3. Phẩm chất:" (e.g. under Năng lực)
         if (disMatch.index < pcMatch.index) {
             const rawDisBlock = disMatch[0];
-            // Remove the block from its current location
-            clean = clean.replace(rawDisBlock, '');
-
             // Format block cleanly with each sub-item red
             const rawLines = rawDisBlock.replace(/<\/?span[^>]*>/gi, '').split('\n').map(l => l.trim()).filter(Boolean);
             const subItems: string[] = [];
             for (const line of rawLines) {
-                if (/Tích\s*hợp\s*giáo\s*dục\s*hòa\s*nhập/i.test(line)) continue;
+                if (/Tích\s*hợp\s*giáo\s*dục\s*hòa\s*nhập/i.test(line)) {
+                    const inlineAfter = line
+                      .replace(/^(?:[\*\-\+•\s]*)\*?Tích\s*hợp\s*giáo\s*dục\s*hòa\s*nhập(?:\s*\(([^)]+)\))?\s*:?\s*/i, (_m, paren) => paren ? `${paren}: ` : '')
+                      .replace(/\*+$/, '')
+                      .trim();
+                    if (inlineAfter) {
+                        const formattedInline = /^HS\s*khuyết\s*tật|^Học\s*sinh\s*khuyết\s*tật/i.test(inlineAfter)
+                          ? inlineAfter
+                          : `HS khuyết tật: ${inlineAfter}`;
+                        subItems.push(`  - ${formattedInline}`);
+                    }
+                    continue;
+                }
                 let cleanLine = line.replace(/^\s*[\*\-\+•]\s*/, '').replace(/\*+$/, '').trim();
                 if (cleanLine) {
                     if (!/^HS\s*khuyết\s*tật|^Học\s*sinh\s*khuyết\s*tật/i.test(cleanLine)) {
@@ -164,17 +173,18 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                 }
             }
 
-            const cleanFormattedDisBlock = subItems.length > 0
-                ? `\n<span style="color: red;">*Tích hợp giáo dục hòa nhập:</span>\n${subItems.map(it => `<span style="color: red;">*${it}*</span>`).join('\n')}\n`
-                : `\n<span style="color: red;">*Tích hợp giáo dục hòa nhập:*</span>\n`;
+            if (subItems.length > 0) {
+                clean = clean.replace(rawDisBlock, '');
+                const cleanFormattedDisBlock = `\n<span style="color: red;">*Tích hợp giáo dục hòa nhập:</span>\n${subItems.map(it => `<span style="color: red;">*${it}*</span>`).join('\n')}\n`;
 
-            // Insert after 3. Phẩm chất (right before Section II. Thiết bị dạy học)
-            const updatedTbMatch = clean.match(thietBiRegex);
-            if (updatedTbMatch && updatedTbMatch.index !== undefined) {
-                clean = clean.slice(0, updatedTbMatch.index) + cleanFormattedDisBlock + '\n' + clean.slice(updatedTbMatch.index);
-            } else {
-                // If Section II not found, insert after 3. Phẩm chất section content
-                clean = clean.replace(phamChatRegex, `$1\n${cleanFormattedDisBlock}`);
+                // Insert after 3. Phẩm chất (right before Section II. Thiết bị dạy học)
+                const updatedTbMatch = clean.match(thietBiRegex);
+                if (updatedTbMatch && updatedTbMatch.index !== undefined) {
+                    clean = clean.slice(0, updatedTbMatch.index) + cleanFormattedDisBlock + '\n' + clean.slice(updatedTbMatch.index);
+                } else {
+                    // If Section II not found, insert after 3. Phẩm chất section content
+                    clean = clean.replace(phamChatRegex, `$1\n${cleanFormattedDisBlock}`);
+                }
             }
         }
     }
@@ -184,8 +194,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     clean = clean.replace(/(?<!<span[^>]*>)(^\s*[\-\*•]?\s*\*?ATM\s*[1-8]\s*[-–—]\s*\d\.\d\.[^\n<]+)/gmi, '<span style="color: red;">$1</span>');
 
     if (format !== 'no_table') {
-      // 9. Đối với giáo án 2 cột: Bỏ hoàn toàn 2 mục "c) Sản phẩm" và "d) Tổ chức thực hiện" (hoặc "c) Tổ chức thực hiện") ở phía trên bảng
-      clean = clean.replace(/(?:\n|^)[ \t]*(?:\*\*)?[cd]\s*[\)\.:\-][ \t]*(?:Sản\s*phẩm|Tổ\s*chức\s*thực\s*hiện|Tiến\s*trình\s*hoạt\s*động)[ \t]*:?[ \t]*[^\n|]*(?=\n|$)/gi, '');
+      // 9. Đối với giáo án 2 cột: Bỏ hoàn toàn 2 mục "c) Sản phẩm" và "d) Tổ chức thực hiện" (không xóa nếu chứa dòng tích hợp)
+      clean = clean.replace(/(?:\n|^)[ \t]*(?:\*\*)?[cd]\s*[\)\.:\-][ \t]*(?:Sản\s*phẩm|Tổ\s*chức\s*thực\s*hiện|Tiến\s*trình\s*hoạt\s*động)[ \t]*:?[ \t]*(?!.*Tích\s*hợp)[^\n|]*(?=\n|$)/gi, '');
       
       // Chuẩn hóa tiêu đề bảng 2 cột: Cột 1 là "Tổ chức thực hiện" và Cột 2 là "Sản phẩm"
       clean = clean.replace(/\|\s*(?:Hoạt\s*động\s*của\s*GV\s*và\s*HS\s*(?:\([^)]*\))?|Hoạt\s*động\s*của\s*giáo\s*viên\s*và\s*học\s*sinh|Tổ\s*chức\s*thực\s*hiện|Tổ\s*chức\s*hoạt\s*động)\s*\|\s*(?:Sản\s*phẩm\s*dự\s*kiến|Sản\s*phẩm\s*học\s*tập|Sản\s*phẩm|Kết\s*quả\s*hoạt\s*động|Kết\s*quả)\s*\|/gi, '| Tổ chức thực hiện | Sản phẩm |');
@@ -477,6 +487,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
 
         // Auto color red if contains integration indicator
         if (!matchStyles.color && (
+            isIntegrationLine(part) ||
             lowerPart.includes('*tích hợp') || 
             lowerPart.includes('tích hợp năng lực') || 
             lowerPart.includes('an toàn mạng') ||
