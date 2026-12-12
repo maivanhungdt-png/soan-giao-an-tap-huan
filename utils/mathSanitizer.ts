@@ -136,6 +136,12 @@ const sanitizeSingleMathSegment = (rawSeg: string): string => {
         seg = `${lead}$${before.slice(leadMatch[1].length).trim()}$${punct}`;
       } else if (HAS_LATEX_CMD_RE.test(before) && !before.includes('$')) {
         seg = `$${before.trim()}$${punct}`;
+      } else if (before.includes('$')) {
+        const lastIdx = before.lastIndexOf('$');
+        const tailAfter = before.slice(lastIdx + 1);
+        if (!HAS_LATEX_CMD_RE.test(tailAfter) && !/[=^_{}\\]/.test(tailAfter)) {
+          seg = `${before}${punct}`;
+        }
       }
     } else {
       const openSingle = seg.match(/^(.*?)\$([^\$]+)$/);

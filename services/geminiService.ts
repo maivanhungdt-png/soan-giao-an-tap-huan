@@ -3,7 +3,7 @@ import { LessonInfo, ProcessingOptions } from "../types";
 import { SYSTEM_INSTRUCTION, NLS_FRAMEWORK_DATA, GDQPAN_DATA, DISABILITY_PEDAGOGICAL_GUIDELINES } from "../constants";
 import { extractAppendix3Match, buildAtmFrameworkContext } from "../data/atmData";
 import { masterDataCsv } from "../masterData";
-import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, unwrapImageSolutionLayoutTables } from "../utils/tableFormatter";
+import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, unwrapImageSolutionLayoutTables, ensureRequiredIntegrationsInSectionIII } from "../utils/tableFormatter";
 import { imageCache, getUniqueValidEducationalImages, lookupCachedImage } from "./imageCache";
 import { ensureFormulasAreProperLatex, convertMathImageTagsToLatex } from "../utils/mathFormatter";
 import { optimizeHtmlKeepingNestedTables, restoreDroppedPictogramTables } from "../utils/docxChartExtractor";
@@ -645,6 +645,12 @@ ${info.isAutoGenerate ? `    - Bắt đầu bằng Heading 1: # TÊN BÀI HỌC 
     - TUYỆT ĐỐI KHÔNG ghi tên Nhóm tác giả, Tên người soạn giáo án (ví dụ như SP Tin, Anh Nguyet, Pham Huy, Giáo viên, Tổ chuyên môn...) vào phần đầu hoặc cuối kết quả trả về. Hãy CẮT BỎ hoàn toàn những thông tin rác rưởi này nêú trích xuất từ dữ liệu đầu vào.
     - TUYỆT ĐỐI KHÔNG sinh ra các dòng chỉ chứa toàn dấu chấm (....................) hoặc khoảng trắng kéo dài vô tận. Nếu giáo án gốc có các dòng điền chỗ trống dài (như phần Rút kinh nghiệm), hãy thu gọn chúng lại thành một dòng ngắn hoặc chỉ để lại "...".
     - KHÔNG được đảo vị trí các nội dung nếu không cần thiết.
+
+    [CHECKLIST BẮT BUỘC TRƯỚC KHI XUẤT KẾT QUẢ - TUYỆT ĐỐI KHÔNG BỎ SÓT TÍCH HỢP]:
+    - Đang bật các tích hợp: ${activeListStr}.
+    - Phần I (Mục tiêu): BẮT BUỘC có đủ tiểu mục & mã chỉ báo tương ứng cho TẤT CẢ các loại đang bật${options.integrateATM ? ' (gồm cả mục Năng lực số VÀ các dòng *ATM... khớp Phụ lục 3)' : ''}.
+    - Phần III (Tiến trình dạy học): BẮT BUỘC lồng ghép TẤT CẢ các loại đang bật vào Cột 1 ("Tổ chức thực hiện") của các hoạt động chính — TUYỆT ĐỐI KHÔNG để trống tích hợp trong Tiến trình dạy học.
+    - Trong cột Sản phẩm của các bài tập có hình vẽ (Vận dụng, Luyện tập, Bài 9.7..9.10...): ĐẶT HÌNH VẼ [HINHANHGOC_...] LÊN TRÊN trước, lời giải BÊN DƯỚI, KHÔNG đóng khung bảng con.
     `;
 
   let filteredImages = info.sgkImagesBase64 || [];
@@ -776,7 +782,7 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
     };
     if ((modelId.includes("2.5-flash") || modelId.includes("3.")) && !modelId.includes("pro")) {
       requestConfig.thinkingConfig = {
-        thinkingBudget: 0
+        thinkingBudget: 1024
       };
     }
     
@@ -937,6 +943,14 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
     // Chuẩn hóa lần cuối để đảm bảo toàn bộ công thức toán học đều là LaTeX đồng bộ
     text = ensureFormulasAreProperLatex(text);
     text = unwrapImageSolutionLayoutTables(text, (tag) => Boolean(lookupCachedImage(tag)?.isPictogramIcon));
+    text = ensureRequiredIntegrationsInSectionIII(text, {
+      integrateNLS: Boolean(options.integrateNLS),
+      integrateATM: Boolean(options.integrateATM),
+      integrateAI: Boolean(options.integrateAI),
+      integrateSTEM: Boolean(options.integrateSTEM),
+      integrateGDQPAN: Boolean(options.integrateGDQPAN),
+      integrateDisability: Boolean(options.integrateDisability),
+    });
 
     return text.trim();
   };

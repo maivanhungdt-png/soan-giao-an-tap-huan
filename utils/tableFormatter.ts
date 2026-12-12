@@ -440,6 +440,71 @@ const insertIntegrationActionIntoCol1 = (col1: string[], rawLine: string) => {
 };
 
 /**
+ * Đảm bảo trong mỗi bài tập / đề mục ở Cột 2 (Ví dụ, Luyện tập, Vận dụng, Bài 9.7, 9.8, 9.9, 9.10...),
+ * hình vẽ minh họa luôn đứng TRƯỚC (ngay dưới tiêu đề bài tập), rồi mới đến lời giải / đáp án BÊN DƯỚI.
+ */
+export const reorderCol2ExerciseImagesFirst = (lines: string[]): string[] => {
+  if (!lines || lines.length < 2) return lines;
+  const EX_HEADING_RE = /^(?:\*\*)?(?:Bài\s*(?:tập\s*)?\d+(?:\.\d+)?|Ví\s*dụ(?:\s*\d+|\s*về\b)|Luyện\s*tập(?:\s*\d+|\b)|Thực\s*hành(?:\s*\d+|\b)|Vận\s*dụng(?:\s*\d+|\b)|Thử\s*thách(?:\s*nhỏ)?|HĐ\s*\d+|Câu\s*(?:hỏi\s*(?:phụ\s*)?)?\d+)(?:\s*[:.\(\-\*]|\s*$)/i;
+
+  const sections: string[][] = [];
+  let current: string[] = [];
+
+  for (const ln of lines) {
+    const plainHead = ln.replace(/^[\*\-\+•\s]+/, '').trim();
+    if (EX_HEADING_RE.test(plainHead) && current.length > 0) {
+      sections.push(current);
+      current = [ln];
+    } else {
+      current.push(ln);
+    }
+  }
+  if (current.length > 0) sections.push(current);
+
+  const reordered: string[] = [];
+  for (const sec of sections) {
+    const headPlain = sec[0].replace(/^[\*\-\+•\s]+/, '').trim();
+    if (sec.length < 2 || !EX_HEADING_RE.test(headPlain) || sec.some(l => /<table\b|data-pictogram/i.test(l))) {
+      reordered.push(...sec);
+      continue;
+    }
+
+    const bodyLines = sec.slice(1);
+    const extractedImgs: string[] = [];
+    const cleanedBody: string[] = [];
+    let hasInlineDrawingNarrative = false;
+
+    for (const bLine of bodyLines) {
+      if (/(?:hình\s*minh\s*họa|vẽ\s*(?:tam\s*giác|\$\\Delta|hình))/i.test(bLine)) {
+        hasInlineDrawingNarrative = true;
+      }
+      const lineImgs: string[] = [];
+      const stripped = bLine
+        .replace(IMAGE_TAG_REGEX, (m) => {
+          if (isImageTag(m)) {
+            lineImgs.push(m.trim());
+            return '';
+          }
+          return m;
+        })
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      if (lineImgs.length > 0) extractedImgs.push(...lineImgs);
+      if (stripped) cleanedBody.push(stripped);
+    }
+
+    if (extractedImgs.length === 0 || cleanedBody.length === 0 || (extractedImgs.length >= 2 && hasInlineDrawingNarrative)) {
+      reordered.push(...sec);
+      continue;
+    }
+
+    reordered.push(sec[0], ...extractedImgs, ...cleanedBody);
+  }
+
+  return reordered;
+};
+
+/**
  * Quét hai ô (Cột 1 | Cột 2) để kéo toàn bộ bước, hành động HS/GV và nội dung tích hợp sót ở Cột 2 về Cột 1 & chuẩn hóa đề mục in đậm Cột 2.
  */
 export const relocateAndSanitizeActivityCells = (
@@ -499,9 +564,11 @@ export const relocateAndSanitizeActivityCells = (
     );
   }
 
+  const finalCol2Lines = reorderCol2ExerciseImagesFirst(keptCol2Lines);
+
   return {
     col1Text: col1Lines.join('<br>'),
-    col2Text: keptCol2Lines.join('<br>')
+    col2Text: finalCol2Lines.join('<br>')
   };
 };
 
@@ -722,7 +789,7 @@ export const repairBrokenTableInBlock = (block: string): string => {
     }
   }
   col2Items.length = 0;
-  col2Items.push(...sweptCol2);
+  col2Items.push(...reorderCol2ExerciseImagesFirst(sweptCol2));
 
   for (const preInt of preIntegrationLines) {
     insertIntegrationActionIntoCol1(safeCol1Items, preInt);
@@ -1097,4 +1164,127 @@ export const ensureAllActivitiesInTwoColumnTable = (text: string): string => {
   flushActivity();
 
   return unwrapImageSolutionLayoutTables(moveImagesFromToChucToSanPham(resultLines.join('\n')));
+};
+
+export interface IntegrationFallbackConfig {
+  integrateNLS?: boolean;
+  integrateATM?: boolean;
+  integrateAI?: boolean;
+  integrateSTEM?: boolean;
+  integrateGDQPAN?: boolean;
+  integrateDisability?: boolean;
+  fallbackNLSLine?: string;
+  fallbackATMLine?: string;
+  fallbackAILine?: string;
+  fallbackSTEMLine?: string;
+  fallbackGDQPANLine?: string;
+  fallbackDisabilityLine?: string;
+}
+
+/**
+ * Đảm bảo mọi nội dung tích hợp đã được chọn đều xuất hiện ở Cột 1 của Phần III (Tiến trình dạy học)
+ * ngay cả khi AI quên lồng ghép vào các hoạt động trên giáo án dài.
+ */
+export const ensureRequiredIntegrationsInSectionIII = (
+  text: string,
+  cfg: IntegrationFallbackConfig
+): string => {
+  if (!text) return text;
+  const sec3Match = text.match(/^(?:\*\*|#+\s*)?(?:III|3|[B-C])[\.\)]\s*(?:TIẾN\s*TRÌNH|CÁC\s*HOẠT\s*ĐỘNG)/mi);
+  if (!sec3Match || sec3Match.index === undefined) return text;
+
+  const sec1 = text.slice(0, sec3Match.index);
+  const sec3 = text.slice(sec3Match.index);
+  const missingLines: { kind: string; text: string; preferLast?: boolean }[] = [];
+
+  const sec1NlsLine = sec1.match(/\b(\d\.\d\.(?:TC|NC)[1-9][a-z])\s*:\s*([^\n*]+)/i);
+  const sec1AtmLine = sec1.match(/\b(ATM\s*[1-8]\s*[-–—]\s*\d\.\d\.[A-Za-z0-9]+)\s*:\s*([^\n*]+)/i);
+  const sec1AiLine = sec1.match(/\[(AI_[A-Za-z0-9._-]+)\]\s*([^\n*]+)/i);
+
+  if (cfg.integrateNLS && !/Tích\s*hợp\s*năng\s*lực\s*số|\d+\.\d+\.(?:TC|NC)[1-9][a-z]/i.test(sec3)) {
+    const code = sec1NlsLine?.[1] || '';
+    const desc = sec1NlsLine?.[2]?.trim() || 'GV hướng dẫn HS sử dụng công cụ số / phần mềm học tập trực quan để hỗ trợ giải quyết nhiệm vụ bài học';
+    const line = cfg.fallbackNLSLine || `*Tích hợp năng lực số: ${desc.replace(/\.+$/, '')}.${code ? ` (Mã chỉ báo: ${code})` : ''}`;
+    missingLines.push({ kind: 'NLS', text: normalizeIntegrationLine(line) });
+  }
+  if (cfg.integrateATM && !/ATM\s*[1-8]\b|An\s*toàn\s*mạng/i.test(sec3)) {
+    const line = cfg.fallbackATMLine || (sec1AtmLine
+      ? `*Tích hợp NLS - An toàn mạng (${sec1AtmLine[1].trim()}): Hướng dẫn HS ${sec1AtmLine[2].trim().replace(/\.+$/, '')}.`
+      : `*Tích hợp NLS - An toàn mạng (ATM): Hướng dẫn HS khai thác, chia sẻ học liệu trực tuyến từ nguồn tin cậy, bảo mật thông tin và ứng xử văn minh trên không gian mạng.`);
+    missingLines.push({ kind: 'ATM', text: normalizeIntegrationLine(line) });
+  }
+  if (cfg.integrateAI && !/Tích\s*hợp\s*năng\s*lực\s*AI|\bAI_[A-Za-z0-9]/i.test(sec3)) {
+    const line = cfg.fallbackAILine || (sec1AiLine
+      ? `*Tích hợp năng lực AI: GV tổ chức cho HS khai thác công cụ AI hỗ trợ học tập (${sec1AiLine[2].trim().replace(/\.+$/, '')}). (Mã chỉ báo: ${sec1AiLine[1]})`
+      : `*Tích hợp năng lực AI: GV hướng dẫn HS sử dụng công cụ AI để gợi ý, kiểm chứng phương án giải quyết vấn đề và phản biện kết quả.`);
+    missingLines.push({ kind: 'AI', text: normalizeIntegrationLine(line) });
+  }
+  if (cfg.integrateGDQPAN && !/Tích\s*hợp\s*(?:Lồng\s*ghép\s*)?GDQP/i.test(sec3)) {
+    const line = cfg.fallbackGDQPANLine || `*Tích hợp Lồng ghép GDQP-AN: Giáo dục ý thức trách nhiệm công dân, tinh thần đoàn kết, kỷ luật và bảo vệ an ninh thông tin khi học tập, làm việc nhóm.`;
+    missingLines.push({ kind: 'GDQP', text: normalizeIntegrationLine(line) });
+  }
+  if (cfg.integrateDisability && !/Tích\s*hợp\s*giáo\s*dục\s*hòa\s*nhập|HS\s*khuyết\s*tật/i.test(sec3)) {
+    const line = cfg.fallbackDisabilityLine || `*Tích hợp giáo dục hòa nhập: GV giao nhiệm vụ vừa sức, tăng cường hướng dẫn trực quan và hỗ trợ bạn cùng bàn giúp HS khuyết tật hoàn thành yêu cầu cốt lõi.`;
+    missingLines.push({ kind: 'HSKT', text: normalizeIntegrationLine(line) });
+  }
+  if (cfg.integrateSTEM && !/Tích\s*hợp\s*STEM/i.test(sec3)) {
+    const line = cfg.fallbackSTEMLine || `*Tích hợp STEM: GV giao nhiệm vụ vận dụng kiến thức khoa học - công nghệ - kĩ thuật - toán học để thiết kế, giải quyết bài toán thực tiễn của bài học.`;
+    missingLines.push({ kind: 'STEM', text: normalizeIntegrationLine(line), preferLast: true });
+  }
+
+  if (missingLines.length === 0) return text;
+
+  const sec3Lines = sec3.split('\n');
+  const tableRowIndices: number[] = [];
+  for (let i = 0; i < sec3Lines.length; i++) {
+    const tr = sec3Lines[i].trim();
+    if (
+      tr.startsWith('|') &&
+      tr.endsWith('|') &&
+      !/^\|\s*:?---+\s*\|/.test(tr) &&
+      !/^\|\s*(?:Hoạt\s*động|Tổ\s*chức)[^|]*\|\s*(?:Kết\s*quả|Sản\s*phẩm)/i.test(tr) &&
+      tr.split('|').length === 4
+    ) {
+      tableRowIndices.push(i);
+    }
+  }
+
+  if (tableRowIndices.length > 0) {
+    missingLines.forEach((item, idx) => {
+      const targetPos = item.preferLast
+        ? tableRowIndices[tableRowIndices.length - 1]
+        : tableRowIndices[idx % tableRowIndices.length];
+      const parts = sec3Lines[targetPos].split('|');
+      const col1Segs = parts[1].split(/<br\s*\/?>/gi).map(s => s.trim()).filter(Boolean);
+      insertIntegrationActionIntoCol1(col1Segs, item.text);
+      sec3Lines[targetPos] = `| ${col1Segs.join('<br>')} | ${parts[2].trim()} |`;
+    });
+    return `${sec1}${sec3Lines.join('\n')}`;
+  }
+
+  const stepLineIndices: number[] = [];
+  for (let i = 0; i < sec3Lines.length; i++) {
+    if (/^\s*\*?\s*\*?\*?\s*Bước\s*[1-2]\s*:/i.test(sec3Lines[i].trim())) {
+      stepLineIndices.push(i);
+    }
+  }
+  if (stepLineIndices.length > 0) {
+    const insertions = new Map<number, string[]>();
+    missingLines.forEach((item, idx) => {
+      const pos = item.preferLast
+        ? stepLineIndices[stepLineIndices.length - 1]
+        : stepLineIndices[idx % stepLineIndices.length];
+      const arr = insertions.get(pos) || [];
+      arr.push(item.text);
+      insertions.set(pos, arr);
+    });
+    Array.from(insertions.entries())
+      .sort((a, b) => b[0] - a[0])
+      .forEach(([pos, arr]) => {
+        sec3Lines.splice(pos + 1, 0, ...arr);
+      });
+    return `${sec1}${sec3Lines.join('\n')}`;
+  }
+
+  return text;
 };
