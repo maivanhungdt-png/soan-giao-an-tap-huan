@@ -839,8 +839,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                 col1Text = "- Học sinh hoàn thành các nhiệm vụ học tập theo yêu cầu của giáo viên.<br>- Lời giải, kết quả chi tiết các bài tập / hoạt động.";
             }
 
-            col0Text = col0Text.replace(/^\*\s*/, "").replace(/^\\s+/, "");
-            col1Text = col1Text.replace(/^\*\s*/, "").replace(/^\\s+/, "");
+            col0Text = col0Text.replace(/^\\\*\s*/, "").replace(/^\\s+/, "");
+            col1Text = col1Text.replace(/^\\\*\s*/, "").replace(/^\\s+/, "");
 
             const relocatedFinal = relocateAndSanitizeActivityCells(col0Text, col1Text);
             col0Text = relocatedFinal.col1Text;

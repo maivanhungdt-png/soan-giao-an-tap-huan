@@ -109,34 +109,52 @@ export const repairLineBoldDelimiters = (line: string): string => {
  * bỏ dấu ** thừa/lẻ và luôn in đậm đúng phần đề mục (**...**).
  */
 export const formatCol2HeadingBold = (rawLine: string): string => {
-  let s = repairLineBoldDelimiters(rawLine.trim());
+  let s = rawLine.trim();
   if (!s || /^<table\b/i.test(s)) return s;
   if (/^\s*\[[^\]]+\]\s*$/.test(s) || /^!\[[^\]]*\]\([^)]+\)$/.test(s)) return s;
 
-  const numberedHeading = s.match(/^([\s\-\+•]*)(?:\*\*)?(\d+\.\s*[A-ZÀ-Ỹ][a-zA-ZÀ-ỹ][^\n]*?)(?:\*\*)?$/);
+  s = s.replace(/^([\s\-\+•]*)\\?\*(?!\*)[ \t]*/, '$1');
+  s = s.replace(/^([\s\-\+•]*)\*{3,}/, '$1**');
+  if (/^\*{0,2}\d+\.\s*[A-ZÀ-Ỹ]/.test(s.replace(/^[\s\-\+•]+/, '')) && /\*(?<!\*\*)$/.test(s)) {
+    s = s.replace(/\*+$/, '').trim();
+  }
+  s = repairLineBoldDelimiters(s.trim());
+
+  const numberedHeading = s.match(/^([\s\-\+•\*]*)(?:\*{1,3})?(\d+\.\s*[A-ZÀ-Ỹ][a-zA-ZÀ-ỹ][^\n]*?)\*{0,3}$/);
   if (numberedHeading) {
     const bullet = numberedHeading[1].includes('+') ? '+ ' : (numberedHeading[1].includes('-') ? '- ' : '');
-    const inner = numberedHeading[2].replace(/\*\*/g, '').trim();
+    const inner = numberedHeading[2].replace(/\*/g, '').trim();
     const isMathLine = /^\d+\.\s*(?:[xyzabtuv]\b|\$)/.test(inner) || /=|\\frac|\\sqrt/.test(inner);
     if (!isMathLine) {
       const colonSplit = inner.match(/^([^:\n]{3,80}:)\s+(.+)$/);
       if (colonSplit) {
-        return `${bullet}**${colonSplit[1].trim()}** ${colonSplit[2].trim()}`;
+        return `${bullet}**${colonSplit[1].trim()}** ${repairLineBoldDelimiters(colonSplit[2].trim())}`;
       }
       return `${bullet}**${inner}**`;
     }
   }
 
-  const col2LabelMatch = s.match(/^([\s\-\+•]*)(?:\*\*)?(Định\s*nghĩa(?:\s*[^\n:]+)?|Định\s*l[íý](?:\s*[^\n:]+)?|Tính\s*chất(?:\s*[^\n:]+)?|Hệ\s*quả(?:\s*[^\n:]+)?|Khái\s*niệm(?:\s*[^\n:]+)?|Ví\s*dụ\s*\d*|Luyện\s*tập\s*[\d\*]*|Thực\s*hành\s*[\d\*]*|Vận\s*dụng\s*\d*|Thử\s*thách\s*(?:nhỏ)?|HĐ\s*\d+|Hoạt\s*động\s*\d+|Khám\s*phá|Bài\s*toán\s*mở\s*đầu|Tình\s*huống\s*mở\s*đầu|Mở\s*đầu|Bài\s*(?:tập\s*)?\d+(?:\.\d+)?|Câu\s*(?:hỏi\s*(?:phụ\s*)?)?\d*|Quy\s*tắc|Kết\s*luận|Hộp\s*kiến\s*thức|Khung\s*kiến\s*thức|Nhận\s*xét|Chú\s*ý|Tranh\s*luận|\?:|\?\d+|ĐS|Đ\/s|Đáp\s*số|Đáp\s*án|Lời\s*giải|Hướng\s*dẫn\s*giải|Dự\s*đoán)(?::|\*\*)?(?:[ \t]+(.*))?$/i);
+  const col2LabelMatch = s.match(/^([\s\-\+•\*]*)(?:\*{1,3})?(Định\s*nghĩa(?:\s*[^\n:]+)?|Định\s*l[íý](?:\s*[^\n:]+)?|Tính\s*chất(?:\s*[^\n:]+)?|Hệ\s*quả(?:\s*[^\n:]+)?|Khái\s*niệm(?:\s*[^\n:]+)?|Ví\s*dụ\s*\d*|Luyện\s*tập\s*[\d\*]*|Thực\s*hành\s*[\d\*]*|Vận\s*dụng\s*\d*|Thử\s*thách\s*(?:nhỏ)?|HĐ\s*\d+|Hoạt\s*động\s*\d+|Khám\s*phá|Bài\s*toán\s*mở\s*đầu|Tình\s*huống\s*mở\s*đầu|Mở\s*đầu|Bài\s*(?:tập\s*)?\d+(?:\.\d+)?|Câu\s*(?:hỏi\s*(?:phụ\s*)?)?\d*|Quy\s*tắc|Kết\s*luận|Hộp\s*kiến\s*thức|Khung\s*kiến\s*thức|Nhận\s*xét|Chú\s*ý|Tranh\s*luận|\?:|\?\d+|ĐS|Đ\/s|Đáp\s*số|Đáp\s*án|Lời\s*giải|Hướng\s*dẫn\s*giải|Dự\s*đoán)(?::|\*{1,3})?(?:[ \t]+(.*))?$/i);
   if (col2LabelMatch) {
     const bullet = col2LabelMatch[1].includes('+') ? '+ ' : (col2LabelMatch[1].includes('-') ? '- ' : '');
-    const rawLabel = col2LabelMatch[2].replace(/\*\*/g, '').trim();
+    const rawLabel = col2LabelMatch[2].replace(/\*/g, '').trim();
     const rest = (col2LabelMatch[3] || '').trim();
     const hasTrailingColonInSource = new RegExp(`${rawLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'i').test(s);
     const cleanLabel = (rawLabel.endsWith(':') || (!hasTrailingColonInSource && /^(?:Định\s*nghĩa|Định\s*l[íý]|Tính\s*chất|Hệ\s*quả|Khái\s*niệm)\b/i.test(rawLabel) && !rest))
       ? rawLabel
       : (rawLabel.endsWith(':') ? rawLabel : `${rawLabel}:`);
     return rest ? `${bullet}**${cleanLabel}** ${repairLineBoldDelimiters(rest)}` : `${bullet}**${cleanLabel}**`;
+  }
+
+  const genericColonHeading = s.match(/^([\s\-\+•\*]*)(?:\*{1,3})?([^:\n$<>]{2,65}:)(?:\*{1,3})?(?:[ \t]+(.*))?$/);
+  if (genericColonHeading) {
+    const bullet = genericColonHeading[1].includes('+') ? '+ ' : (genericColonHeading[1].includes('-') ? '- ' : '');
+    const candidateLabel = genericColonHeading[2].replace(/\*/g, '').trim();
+    const isMath = /\$|\\|\^|_|=|<|>|≤|≥|≠|\+|\/|frac|sqrt|cdot|times|div/.test(candidateLabel) || !/[a-zA-ZÀ-ỹ]{2,}/.test(candidateLabel);
+    if (!isMath) {
+      const rest = (genericColonHeading[3] || '').trim();
+      return rest ? `${bullet}**${candidateLabel}** ${repairLineBoldDelimiters(rest)}` : `${bullet}**${candidateLabel}**`;
+    }
   }
 
   return s;
