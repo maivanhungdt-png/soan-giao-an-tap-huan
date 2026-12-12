@@ -9,6 +9,7 @@ const repairRacToFracLocal = (input: string): string => {
   if (!input) return '';
   let s = input;
   s = s.replace(/[\x0C\f]rac/g, '\\frac').replace(/[\x0C\f]/g, '');
+  s = s.replace(/\x08acksim\b/g, '\\backsim').replace(/\x08/g, '');
   s = s.replace(/(?<!\\f|\\|f)rac\{([^{}]+)\}\{([^{}]+)\}/g, '\\frac{$1}{$2}');
   s = s.replace(/(?<![a-zA-Z\\])rac([a-zA-Z])([a-zA-Z])(?=[^\w{]|$)/g, '\\frac{$1}{$2}');
   s = s.replace(/(?<![a-zA-Z\\])rac(-?\d+)/g, (match, digits) => {
@@ -24,7 +25,7 @@ const repairRacToFracLocal = (input: string): string => {
 };
 
 const VIET_PROSE_LEADIN_RE = /^([\s\*\-\+•_]*(?:\*\*)?(?:(?:[a-e]\)|[1-9]\.)\s*(?:\*\*)?\s*)?(?:Vì\s*vậy|Suy\s*ra|Do\s*đó|Từ\s*đó|Khi\s*đó|Ta\s*có|Vậy|Nên|Vì|Mà|Hay|Hoặc|Suy|Với|Theo\s*giả\s*thiết|Theo\s*định\s*l[íý]\s*[^,:]*?có)\b\s*[:,]?\s*)/i;
-const HAS_LATEX_CMD_RE = /\\(?:frac|dfrac|tfrac|sqrt|cdot|times|div|pm|perp|parallel|le|ge|neq|approx|angle|widehat|triangle|Delta|vec|overrightarrow|mathbb|in|notin|subset|cup|cap|Rightarrow|Leftrightarrow)/;
+const HAS_LATEX_CMD_RE = /\\(?:frac|dfrac|tfrac|sqrt|cdot|times|div|pm|perp|parallel|nparallel|le|leq|leqslant|ge|geq|geqslant|ne|neq|approx|backsim|backsimeq|sim|simeq|cong|equiv|propto|angle|measuredangle|widehat|triangle|Delta|vec|overrightarrow|mathbb|in|notin|subset|subseteq|cup|cap|Rightarrow|Leftrightarrow|implies|iff|therefore|because)/;
 
 const unwrapVietnameseWordOnlyMath = (seg: string): string => {
   if (!seg.includes('$')) return seg;
