@@ -33,7 +33,7 @@ import FileSaver from 'file-saver';
 import { imageCache, lookupCachedImage, getUniqueValidEducationalImages } from '../services/imageCache';
 import { EducationalImageRenderer } from './EducationalImageRenderer';
 import { detectDiagramType, generateEducationalDiagramSvg, convertSvgToPngDataUrl } from '../utils/diagramGenerator';
-import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell, relocateAndSanitizeActivityCells, repairLineBoldDelimiters, isIntegrationLine } from '../utils/tableFormatter';
+import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell, relocateAndSanitizeActivityCells, repairLineBoldDelimiters, isIntegrationLine, unwrapImageSolutionLayoutTables } from '../utils/tableFormatter';
 import { repairRacToFrac, autoConvertPlainTextToLatex, convertMathImageTagsToLatex, ensureFormulasAreProperLatex, ensureSpaceAroundMath } from '../utils/mathFormatter';
 import { parseLatexToDocxMath } from '../utils/mathDocxParser';
 import { sanitizeMathAcrossText } from '../utils/mathSanitizer';
@@ -63,6 +63,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     
     // Thu gọn mọi thẻ <table>...</table> nhiều dòng thành 1 dòng trước khi đóng gói bảng
     let clean = ensureFormulasAreProperLatex(text).replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, match => match.replace(/\r?\n+/g, ' '));
+    clean = unwrapImageSolutionLayoutTables(clean, (tag) => Boolean(lookupCachedImage(tag)?.isPictogramIcon));
 
     // Đảm bảo tất cả hoạt động (đặc biệt Luyện tập và Vận dụng) đều nằm trong bảng 2 cột
     if (format !== 'no_table') {
@@ -640,7 +641,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                           ? (widthAttr.includes("%")
                               ? { size: parseFloat(widthAttr || "0"), type: WidthType.PERCENTAGE }
                               : { size: parseFloat(widthAttr || "0") * 15, type: WidthType.DXA })
-                          : { size: Math.max(1200, Math.floor(4200 / maxCols)), type: WidthType.DXA };
+                          : { size: Math.floor(100 / Math.max(1, maxCols)), type: WidthType.PERCENTAGE };
                       return new TableCell({
                           children: parseDocxCellContent(text.trim(), cellStyles, isHeaderRow) as any,
                           width: cellWidth,
@@ -666,14 +667,18 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
       return new Table({
           rows: docxRows,
           width: { size: 100, type: WidthType.PERCENTAGE },
-          layout: TableLayoutType.AUTOFIT,
+          layout: TableLayoutType.FIXED,
       });
   };
 
   const parseDocxCellContent = (cellText: string, baseStyles: any, isHeaderRow: boolean): any[] => {
+      const normalizedCellText = unwrapImageSolutionLayoutTables(
+          cellText,
+          (tag) => Boolean(lookupCachedImage(tag)?.isPictogramIcon)
+      );
       const tableRegex = /<table[^>]*>[\s\S]*?<\/table>/gi;
-      const parts = cellText.split(tableRegex);
-      const matches = cellText.match(tableRegex);
+      const parts = normalizedCellText.split(tableRegex);
+      const matches = normalizedCellText.match(tableRegex);
       
       const children: any[] = [];
       let matchIdx = 0;
@@ -755,7 +760,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
               if (beforeText) result += beforeText + '<br>';
               result += htmlSubTable;
               if (afterText) result += '<br>' + afterText;
-              return result;
+              return unwrapImageSolutionLayoutTables(result, (tag) => Boolean(lookupCachedImage(tag)?.isPictogramIcon));
           }
       }
 

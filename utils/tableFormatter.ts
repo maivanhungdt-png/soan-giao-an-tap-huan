@@ -14,6 +14,135 @@ export const isImageTag = (str: string): boolean => {
   return /(?:!\[[^\]]*\]\([^)]+\)|<img[^>]*>|\[\s*(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh|Sơ\s*đồ|Hinh|Anh)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\])/i.test(str);
 };
 
+const isDiagramOnlyOrCaptionCell = (cellText: string): { isDiagramCell: boolean; imgs: string[]; captionText: string } => {
+  const imgs: string[] = [];
+  const leftover = cellText
+    .replace(IMAGE_TAG_REGEX, (m) => {
+      if (isImageTag(m)) {
+        imgs.push(m.trim());
+        return '';
+      }
+      return m;
+    })
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/[\*\s]+/g, ' ')
+    .trim();
+  const isPureCaption = !leftover || (/^(?:Hình|Hinh|Ảnh|Anh|Sơ\s*đồ|Biểu\s*đồ)\s*[\d\.a-zA-Z]*\s*:?$/i.test(leftover) && leftover.length < 30);
+  return {
+    isDiagramCell: imgs.length > 0 && isPureCaption,
+    imgs,
+    captionText: leftover && isPureCaption ? leftover : '',
+  };
+};
+
+const isGtKlOrStatisticalTable = (rows: string[][], textContent: string): boolean => {
+  if (rows.length === 0) return false;
+  const hasGtKl = rows.some(r => /^\s*\*{0,2}(?:GT|Giả\s*thiết|KL|Kết\s*luận)\*{0,2}\s*:?\s*$/i.test((r[0] || '').replace(/<[^>]+>/g, '').trim()));
+  if (hasGtKl) return true;
+  if (/data-pictogram=["']true["']/i.test(textContent)) return true;
+  const allImgs = textContent.match(IMAGE_TAG_REGEX) || [];
+  const imgFreq = new Map<string, number>();
+  for (const im of allImgs) {
+    const key = im.trim().toUpperCase();
+    imgFreq.set(key, (imgFreq.get(key) || 0) + 1);
+  }
+  for (const cnt of imgFreq.values()) {
+    if (cnt >= 2) return true;
+  }
+  return false;
+};
+
+/**
+ * Tháo các bảng con HTML <table> chỉ dùng để chia bố cục [Hình vẽ | Đáp án/Lời giải] trong Cột 2
+ * thành dạng: Hình vẽ ở trên -> Bài giải ở dưới (không đóng khung hộp).
+ */
+export const unwrapImageSolutionLayoutTables = (text: string, isPictogramFn?: (tag: string) => boolean): string => {
+  if (!text || !/<table\b/i.test(text)) return text;
+
+  return text.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (tableHtml, offset) => {
+    const innerHtml = tableHtml.replace(/^<table\b[^>]*>/i, '').replace(/<\/table>$/i, '');
+    if (/<table\b/i.test(innerHtml)) return tableHtml;
+
+    const trMatches = innerHtml.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi);
+    if (!trMatches || trMatches.length === 0 || trMatches.length > 2) return tableHtml;
+
+    const rows: string[][] = [];
+    for (const tr of trMatches) {
+      const cellMatches = tr.match(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi);
+      if (!cellMatches) continue;
+      const cells = cellMatches.map(c =>
+        c
+          .replace(/^<t[dh]\b[^>]*>|<\/t[dh]>$/gi, '')
+          .replace(/<\/?(?:b|strong)\b[^>]*>/gi, '**')
+          .replace(/<\/?(?:i|em)\b[^>]*>/gi, '')
+          .replace(/<p\b[^>]*>/gi, '')
+          .replace(/<\/p>/gi, '<br>')
+          .replace(/<\/?div\b[^>]*>/gi, '<br>')
+          .replace(/&nbsp;/gi, ' ')
+          .replace(/<(?!img\b|br\b)[^>]+>/gi, '')
+          .trim()
+      );
+      if (cells.length > 0) rows.push(cells);
+    }
+
+    if (rows.length === 0) return tableHtml;
+    const maxCols = Math.max(...rows.map(r => r.length));
+    if (maxCols < 2 || maxCols > 3) return tableHtml;
+    if (isGtKlOrStatisticalTable(rows, tableHtml)) return tableHtml;
+
+    const allImgMatches = tableHtml.match(IMAGE_TAG_REGEX) || [];
+    if (allImgMatches.length === 0) return tableHtml;
+    if (isPictogramFn && allImgMatches.some(tag => isPictogramFn(tag))) return tableHtml;
+
+    let hasDedicatedImageCell = false;
+    const topImages: string[] = [];
+    const bottomSolutions: string[] = [];
+
+    for (const row of rows) {
+      for (const cell of row) {
+        if (!cell) continue;
+        const diagInfo = isDiagramOnlyOrCaptionCell(cell);
+        if (diagInfo.isDiagramCell) {
+          hasDedicatedImageCell = true;
+          topImages.push(...diagInfo.imgs);
+          if (diagInfo.captionText) topImages.push(diagInfo.captionText);
+        } else {
+          const cellImgs: string[] = [];
+          const cleanedSolution = cell
+            .replace(IMAGE_TAG_REGEX, (m) => {
+              if (isImageTag(m)) {
+                cellImgs.push(m.trim());
+                return '';
+              }
+              return m;
+            })
+            .replace(/(?:<br\s*\/?>\s*){3,}/gi, '<br><br>')
+            .replace(/^(?:<br\s*\/?>|\s)+|(?:<br\s*\/?>|\s)+$/gi, '')
+            .trim();
+          if (cellImgs.length > 0) topImages.push(...cellImgs);
+          if (cleanedSolution) bottomSolutions.push(cleanedSolution);
+        }
+      }
+    }
+
+    if (!hasDedicatedImageCell || topImages.length === 0 || bottomSolutions.length === 0) {
+      return tableHtml;
+    }
+    const solutionJoined = bottomSolutions.join('<br>').trim();
+    if (solutionJoined.length < 8) return tableHtml;
+
+    const lineStart = text.lastIndexOf('\n', offset) + 1;
+    const beforeOnLine = text.slice(lineStart, offset);
+    const isInsideMdRow = beforeOnLine.trimStart().startsWith('|');
+    const sep = isInsideMdRow ? '<br>' : '\n\n';
+    const solFormatted = isInsideMdRow
+      ? solutionJoined
+      : solutionJoined.replace(/<br\s*\/?>/gi, '\n');
+
+    return `${topImages.join(sep)}${sep}${solFormatted}`;
+  });
+};
+
 // Helper: Check if a line is the Section III header ("III. Tiến trình dạy học")
 export const isSectionIIIHeader = (line: string): boolean => {
   const trimmed = line.trim();
@@ -967,5 +1096,5 @@ export const ensureAllActivitiesInTwoColumnTable = (text: string): string => {
   // Flush any trailing activity block
   flushActivity();
 
-  return moveImagesFromToChucToSanPham(resultLines.join('\n'));
+  return unwrapImageSolutionLayoutTables(moveImagesFromToChucToSanPham(resultLines.join('\n')));
 };

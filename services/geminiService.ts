@@ -3,7 +3,7 @@ import { LessonInfo, ProcessingOptions } from "../types";
 import { SYSTEM_INSTRUCTION, NLS_FRAMEWORK_DATA, GDQPAN_DATA, DISABILITY_PEDAGOGICAL_GUIDELINES } from "../constants";
 import { extractAppendix3Match, buildAtmFrameworkContext } from "../data/atmData";
 import { masterDataCsv } from "../masterData";
-import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham } from "../utils/tableFormatter";
+import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, unwrapImageSolutionLayoutTables } from "../utils/tableFormatter";
 import { imageCache, getUniqueValidEducationalImages, lookupCachedImage } from "./imageCache";
 import { ensureFormulasAreProperLatex, convertMathImageTagsToLatex } from "../utils/mathFormatter";
 import { optimizeHtmlKeepingNestedTables, restoreDroppedPictogramTables } from "../utils/docxChartExtractor";
@@ -607,6 +607,7 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
     - VỊ TRÍ TÍCH HỢP (BẮT BUỘC TUYỆT ĐỐI): Mọi nội dung tích hợp (NLS, An toàn mạng ATM, Năng lực AI, STEM, GDQP-AN, HS khuyết tật) trong các hoạt động dạy học BẮT BUỘC phải được đưa đầy đủ (KHÔNG ĐƯỢC BỎ SÓT) vào CỘT 1 ("Tổ chức thực hiện") của bảng 2 cột — gắn liền vào hành động của GV/HS, dùng chữ màu đỏ <span style="color: red;">*Tích hợp...</span>; TUYỆT ĐỐI CẤM đặt nội dung tích hợp vào Cột 2 ("Sản phẩm").
     - KHÔNG chia thời lượng từng hoạt động.
     - BẢNG CON / BẢNG SỐ LIỆU / BIỂU ĐỒ TRANH NẰM TRONG CỘT: Bắt buộc dùng HTML \`<table><tr><td>...</td></tr></table>\` với \`style="font-size: 10pt; width: 100%;"\`. TUYỆT ĐỐI KHÔNG dùng ký tự markdown | | | bên trong bảng 2 cột vì sẽ làm biến dạng cấu trúc 2 cột.
+      + 🚨 KHÔNG ĐÓNG KHUNG BẢNG CHO BÀI TẬP CÓ HÌNH VẼ + LỜI GIẢI: Nếu một bài tập/ví dụ (như phần Vận dụng, Luyện tập, Bài 9.8, 9.9, 9.10...) vừa có hình vẽ minh họa vừa có bài giải (kể cả khi giáo án gốc xếp cạnh nhau 2 cột), TUYỆT ĐỐI KHÔNG đóng khung thành bảng con \`<table>\` hay \`| |\`; bắt buộc đặt hình vẽ \`[HINHANHGOC_...]\` LÊN TRÊN trước, sau đó mới đến lời giải chi tiết BÊN DƯỚI.
       + 🚨 BẢO TOÀN 100% BẢNG THỐNG KÊ VÀ BIỂU ĐỒ TRANH TRONG GIÁO ÁN GỐC: Mọi bảng con \`<table>...</table>\` và biểu đồ tranh (gồm từng hàng đối tượng và số lượng mã \`[HINHANHGOC_...]\` lặp lại đúng từng hàng kèm chú thích "Mỗi [HINHANHGOC_...] ứng với ...") BẮT BUỘC phải giữ nguyên đầy đủ 100% các hàng/cột và số lượng biểu tượng bằng thẻ HTML \`<table>...</table>\`, TUYỆT ĐỐI KHÔNG tóm tắt thành câu văn!
     - BẢNG ĐỘC LẬP: Bắt buộc dùng Markdown Table.
     - CÔNG THỨC TOÁN HỌC & KHOA HỌC (CHUẨN LATEX 100% TƯƠNG THÍCH MATHTYPE):
@@ -935,6 +936,7 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
 
     // Chuẩn hóa lần cuối để đảm bảo toàn bộ công thức toán học đều là LaTeX đồng bộ
     text = ensureFormulasAreProperLatex(text);
+    text = unwrapImageSolutionLayoutTables(text, (tag) => Boolean(lookupCachedImage(tag)?.isPictogramIcon));
 
     return text.trim();
   };
