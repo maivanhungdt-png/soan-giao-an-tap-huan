@@ -33,7 +33,7 @@ import FileSaver from 'file-saver';
 import { imageCache, lookupCachedImage, getUniqueValidEducationalImages } from '../services/imageCache';
 import { EducationalImageRenderer } from './EducationalImageRenderer';
 import { detectDiagramType, generateEducationalDiagramSvg, convertSvgToPngDataUrl } from '../utils/diagramGenerator';
-import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham } from '../utils/tableFormatter';
+import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell } from '../utils/tableFormatter';
 import { repairRacToFrac, autoConvertPlainTextToLatex, convertMathImageTagsToLatex, ensureFormulasAreProperLatex, ensureSpaceAroundMath } from '../utils/mathFormatter';
 import { parseLatexToDocxMath } from '../utils/mathDocxParser';
 
@@ -236,9 +236,24 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     clean = clean.replace(/^(?:\*\*)?([a-c]\)\s*Năng\s*lực[^\n:]*:?)(?:\*\*)?/gmi, (m, p1) => `**${p1.endsWith(':') ? p1 : p1 + ':'}**`);
 
 
-    // 17. Auto bold Bước 1, Bước 2, Bước 3, Bước 4 inside or outside tables
-    clean = clean.replace(/^(?:\*\*)?(Bước\s*[1-4]\s*:[^\n]*?)(?:\*\*)?$/gmi, '**$1**');
-    clean = clean.replace(/(?<!\*\*)(Bước\s*[1-4]\s*:[^\n<|*]+?)(?=(?:;|\.|\n|<|\||\*\*|$))/g, '**$1**');
+    // 17. Chuẩn hóa đồng nhất Bước 1..4: đúng 1 dấu * ở cạnh và nhãn in đậm (* **Bước X: ...:**)
+    clean = clean.replace(/([^\n]*?)\*{3,}\s*(?=\*?Bước\s*[1-4]\b)/gi, '$1\n');
+    clean = clean.split(/\r?\n/).map(ln => {
+      if (ln.trim().startsWith('|') && /Bước\s*[1-4]\s*:/i.test(ln)) {
+        const splitLn = splitMergedStepsInCell(ln);
+        return splitLn.split('|').map(cell => {
+          if (!cell.trim() || !/Bước\s*[1-4]\s*:/i.test(cell)) return cell;
+          return ' ' + cell.split(/<br\s*\/?>/gi).map(p => {
+            const pt = p.trim();
+            return /^[\s\*\-\+•_]*Bước\s*[1-4]\s*:/i.test(pt) ? normalizeStepFormatting(pt) : pt;
+          }).join('<br>') + ' ';
+        }).join('|');
+      }
+      if (/^[\s\*\-\+•_]*Bước\s*[1-4]\s*:/i.test(ln.trim())) {
+        return normalizeStepFormatting(ln);
+      }
+      return ln;
+    }).join('\n');
 
     // Clean NLS brackets: e.g. [1.1.TC1a] -> 1.1.TC1a (excluding image tags)
     clean = clean.replace(/\[(?!(?:HINHANHGOC|HINH|IMG|IMAGE|HÌNH))([\d\.]+[\.A-Z0-9a-z]+)\]/gi, '$1');
@@ -442,7 +457,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
   const parseTextWithFormatting = (text: string, inheritedStyles: any = {}): any[] => {
     const runs: any[] = [];
     // Prioritize Image tags and HTML tags OVER markdown to prevent `_` or `*` from breaking image tags or tag pairs.
-    const regex = /(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh\s*ảnh|Tranh\s*vẽ|Tranh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|<img\b[^>]*>|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$|<span\s+[^>]*style="[^"]*color:\s*(?:red|#ff0000|#f00|#FF0000)[^"]*"[^>]*>[\s\S]*?<\/span>|<span\s+style="color:\s*red;?">[\s\S]*?<\/span>|<font\s+[^>]*color="?(?:red|#ff0000|#f00|#FF0000)"?[^>]*>[\s\S]*?<\/font>|<font\s+color="red">[\s\S]*?<\/font>|<span\s+[^>]*style="[^"]*color:\s*blue;?"[^>]*>[\s\S]*?<\/span>|<font\s+[^>]*color="blue"[^>]*>[\s\S]*?<\/font>|<sub\s*>[\s\S]*?<\/sub\s*>|<sup\s*>[\s\S]*?<\/sup\s*>|\*\*[^\*\n\r]+\*\*|\*[^\*\n\r]+\*|_[^_\n]+_)/gi;
+    const regex = /(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh\s*ảnh|Tranh\s*vẽ|Tranh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|<img\b[^>]*>|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$|<span\s+[^>]*style="[^"]*color:\s*(?:red|#ff0000|#f00|#FF0000)[^"]*"[^>]*>[\s\S]*?<\/span>|<span\s+style="color:\s*red;?">[\s\S]*?<\/span>|<font\s+[^>]*color="?(?:red|#ff0000|#f00|#FF0000)"?[^>]*>[\s\S]*?<\/font>|<font\s+color="red">[\s\S]*?<\/font>|<span\s+[^>]*style="[^"]*color:\s*blue;?"[^>]*>[\s\S]*?<\/span>|<font\s+[^>]*color="blue"[^>]*>[\s\S]*?<\/font>|<sub\s*>[\s\S]*?<\/sub\s*>|<sup\s*>[\s\S]*?<\/sup\s*>|\*\*[^\*\n\r]+\*\*|(?<!\*)\*(?!\*)[^\*\n\r]+(?<!\*)\*(?!\*)|_[^_\n]+_)/gi;
     const parts = text.split(regex);
 
     parts.forEach(part => {
@@ -1464,6 +1479,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     });
 
     // Render KaTeX inline math $...$ directly into HTML for 100% crisp formulas
+    html = html.replace(/^(\s*)\*\s+(\*\*Bước\s*[1-4])/gm, '$1&#42; $2');
     html = html.replace(/\$([^\$\n\r]+?)\$/g, (match, expr) => {
       try {
         return katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false });

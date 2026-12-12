@@ -14,15 +14,63 @@ export const isImageTag = (str: string): boolean => {
   return /(?:!\[[^\]]*\]\([^)]+\)|<img[^>]*>|\[\s*(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|IMG|IMAGE|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh|Sơ\s*đồ|Hinh|Anh)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\])/i.test(str);
 };
 
+// Helper: Check if a line is the Section III header ("III. Tiến trình dạy học")
+export const isSectionIIIHeader = (line: string): boolean => {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  return /^(?:#+\s*)?(?:\*\*)?(?:III|3|[B-C])[\.\)]\s*(?:TIẾN\s*TRÌNH|Tiến\s*trình|CÁC\s*HOẠT\s*ĐỘNG|Các\s*hoạt\s*động)/i.test(trimmed);
+};
+
+// Helper: Split glued Bước 1..4 steps inside a string/cell onto separate <br> lines
+export const splitMergedStepsInCell = (cellText: string): string => {
+  if (!cellText) return '';
+  let s = cellText;
+  s = s.replace(/\*{2,}\s*(?=\*?Bước\s*[1-4]\b)/gi, '<br>');
+  s = s.replace(/([^\n>])\s*(?:[\*\-\+•]+)?\s*(Bước\s*[1-4]\s*:)/gi, (match, prevChar, stepLabel, offset, fullStr) => {
+    const before = fullStr.slice(Math.max(0, offset - 10), offset + 1);
+    if (/(?:<br\s*\/?>|\n|^[\s\*\-\+•]*)$/i.test(before)) return match;
+    if (prevChar === '*' || prevChar === '-' || prevChar === '+' || prevChar === '•') {
+      return `${prevChar === '*' ? '' : prevChar}<br>${stepLabel}`;
+    }
+    return `${prevChar}<br>${stepLabel}`;
+  });
+  return s.replace(/(?:<br\s*\/?>\s*){2,}/gi, '<br>').replace(/^(?:<br\s*\/?>|\s)+/, '').trim();
+};
+
+// Helper: Normalize any Bước 1..4 line to strictly ONE literal '*' followed by a BOLD step label:
+// "* **Bước X: [Tên bước]:** [Nội dung]"
+export const normalizeStepFormatting = (rawLine: string): string => {
+  let clean = rawLine.trim();
+  clean = clean.replace(/^[\*\-\+•\s_]+/, '').replace(/[\*\s_]+$/, '').trim();
+  const stepMatch = clean.match(/^(Bước\s*[1-4]\s*:\s*(?:Chuyển\s*giao\s*nhiệm\s*vụ|Thực\s*hiện\s*nhiệm\s*vụ|Báo\s*cáo[,\s]+thảo\s*luận|Kết\s*luận[,\s]+nhận\s*định)|Bước\s*[1-4])[\s:*]*(.*)$/i);
+  if (stepMatch) {
+    let label = stepMatch[1].replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+    if (!label.endsWith(':')) label += ':';
+    const rest = (stepMatch[2] || '').replace(/^[\*\s:]+/, '').replace(/[\*\s]+$/, '').trim();
+    return rest ? `* **${label}** ${rest}` : `* **${label}**`;
+  }
+  return `* **${clean}**`;
+};
+
+const isStepLine = (line: string): boolean => {
+  return /^[\s\*\-\+•_]*Bước\s*[1-4]\s*:/i.test(line.trim());
+};
+
 // Helper to check if a line is an Activity header
 export const isActivityHeader = (line: string): boolean => {
   const trimmed = line.trim();
   if (!trimmed) return false;
+  if (trimmed.startsWith('|') && trimmed.endsWith('|')) return false;
+  if (/^[\-\+•]\s+/.test(trimmed)) return false;
   const clean = trimmed
     .replace(/^#+\s*/, '')
     .replace(/^\*\*|\*\*$/g, '')
+    .replace(/^[\*\s]+|[\*\s]+$/g, '')
     .trim();
-  return /^(?:\d+[\.\)]\s*)?Hoạt\s*động\s*(?:\d+|[1-4]|[A-Za-z]|Khởi\s*động|Hình\s*thành|Luyện\s*tập|Vận\s*dụng|Mở\s*đầu)/i.test(clean);
+  if (clean.length > 140) return false;
+  if (/^Hoạt\s*động\s*(?:của\s*(?:giáo\s*viên|gv|học\s*sinh|hs)|giáo\s*dục|trải\s*nghiệm|nhóm|cá\s*nhân|cặp\s*đôi|học\s*tập|dạy\s*học|nào|này|trên|dưới)/i.test(clean)) return false;
+  if (/^(?:Vận\s*dụng|Luyện\s*tập|Khởi\s*động)\s+(?:được|kiến\s*thức|kĩ\s*năng|kỹ\s*năng|vào|các|bài|để|những|thực\s*tiễn)/i.test(clean)) return false;
+  return /^(?:\d+[\.\)]\s*)?Hoạt\s*động\s*(?:\d+(?:\.\d+)?|[1-4]\b|Khởi\s*động|Hình\s*thành|Luyện\s*tập|Vận\s*dụng|Mở\s*đầu)/i.test(clean);
 };
 
 // Helper to check if a line is the start of Section IV or Homework section
@@ -114,8 +162,26 @@ export const repairBrokenTableInBlock = (block: string): string => {
           c2 = c2 ? `${imgBlock}<br>${c2}` : imgBlock;
         }
 
-        if (c1 && !c1.startsWith(':---')) col1Items.push(c1);
-        if (c2 && !c2.startsWith(':---')) col2Items.push(c2);
+        if (c1 && !c1.startsWith(':---')) {
+          splitMergedStepsInCell(c1).split(/<br\s*\/?>|\r?\n/gi).map(p => p.trim()).filter(Boolean).forEach(lp => {
+            col1Items.push(isStepLine(lp) ? normalizeStepFormatting(lp) : lp);
+          });
+        }
+        if (c2 && !c2.startsWith(':---')) {
+          const rightParts = splitMergedStepsInCell(c2).split(/<br\s*\/?>|\r?\n/gi).map(p => p.trim()).filter(Boolean);
+          let movingToCol1 = false;
+          for (const rp of rightParts) {
+            if (isStepLine(rp)) {
+              movingToCol1 = true;
+              col1Items.push(normalizeStepFormatting(rp));
+            } else if (movingToCol1 && /^(?:GV|Giáo\s*viên|HS|Học\s*sinh|\*?Tích\s*hợp)/i.test(rp.replace(/^[\*\-\+•\s]+/, ''))) {
+              col1Items.push(rp);
+            } else {
+              movingToCol1 = false;
+              col2Items.push(rp);
+            }
+          }
+        }
         continue;
       }
     }
@@ -138,6 +204,10 @@ export const repairBrokenTableInBlock = (block: string): string => {
       // If it explicitly says Lời giải or Đáp án, put in Col 2
       if (/^(?:Lời\s*giải|Đáp\s*án|Hướng\s*dẫn\s*giải)\s*:/i.test(trimmed)) {
         col2Items.push(trimmed);
+      } else if (isStepLine(trimmed)) {
+        splitMergedStepsInCell(trimmed).split(/<br\s*\/?>|\r?\n/gi).map(p => p.trim()).filter(Boolean).forEach(sp => {
+          col1Items.push(isStepLine(sp) ? normalizeStepFormatting(sp) : sp);
+        });
       } else {
         col1Items.push(trimmed);
       }
@@ -180,7 +250,7 @@ export const repairBrokenTableInBlock = (block: string): string => {
       .replace(/\|/g, '\\|');
   };
 
-  const finalCol1 = formatCell(safeCol1Items) || '**Bước 1: Chuyển giao nhiệm vụ:** GV giao nhiệm vụ cho HS.<br>**Bước 2: Thực hiện nhiệm vụ:** HS làm việc cá nhân/nhóm.<br>**Bước 3: Báo cáo, thảo luận:** HS báo cáo kết quả.<br>**Bước 4: Kết luận, nhận định:** GV chuẩn hóa kiến thức.';
+  const finalCol1 = formatCell(safeCol1Items) || '* **Bước 1: Chuyển giao nhiệm vụ:** GV giao nhiệm vụ cho HS.<br>* **Bước 2: Thực hiện nhiệm vụ:** HS làm việc cá nhân/nhóm.<br>* **Bước 3: Báo cáo, thảo luận:** HS báo cáo kết quả.<br>* **Bước 4: Kết luận, nhận định:** GV chuẩn hóa kiến thức.';
   const finalCol2 = formatCell(col2Items) || 'Học sinh hoàn thành câu trả lời, sản phẩm học tập hoặc bài tập theo yêu cầu của giáo viên.';
 
   const tableMarkdown = `| Tổ chức thực hiện | Sản phẩm |\n| :--- | :--- |\n| ${finalCol1} | ${finalCol2} |`;
@@ -240,9 +310,11 @@ export const convertActivityBlockToTable = (activityBlock: string): string => {
     }
 
     // Step indicators (Bước 1..4)
-    if (/^(?:\*\*|\*|_)?(?:-\s*)?Bước\s*[1-4]\s*:/i.test(trimmed)) {
+    if (isStepLine(trimmed)) {
       currentSection = 'tochuc';
-      toChuc.push(trimmed);
+      splitMergedStepsInCell(trimmed).split(/<br\s*\/?>|\r?\n/gi).map(p => p.trim()).filter(Boolean).forEach(sp => {
+        toChuc.push(isStepLine(sp) ? normalizeStepFormatting(sp) : sp);
+      });
       continue;
     }
 
@@ -297,24 +369,24 @@ export const convertActivityBlockToTable = (activityBlock: string): string => {
   if (!hasStep1 || !hasStep2 || !hasStep3 || !hasStep4) {
     if (isLuyenTap) {
       toChuc = [
-        "**Bước 1: Chuyển giao nhiệm vụ:** GV giao các bài tập luyện tập trong SGK / phiếu học tập cho HS; yêu cầu HS làm việc cá nhân kết hợp thảo luận cặp đôi.",
-        "**Bước 2: Thực hiện nhiệm vụ:** HS làm bài tập vào vở ghi; GV quan sát, bao quát lớp, kịp thời phát hiện khó khăn để hỗ trợ, hướng dẫn HS.",
-        "**Bước 3: Báo cáo, thảo luận:** Đại diện HS lên bảng chữa bài / báo cáo kết quả; các HS khác theo dõi, nhận xét, đối chiếu bài làm.",
-        "**Bước 4: Kết luận, nhận định:** GV nhận xét thái độ làm việc, đánh giá kết quả, chuẩn hóa lời giải chi tiết và chốt phương pháp giải."
+        "* **Bước 1: Chuyển giao nhiệm vụ:** GV giao các bài tập luyện tập trong SGK / phiếu học tập cho HS; yêu cầu HS làm việc cá nhân kết hợp thảo luận cặp đôi.",
+        "* **Bước 2: Thực hiện nhiệm vụ:** HS làm bài tập vào vở ghi; GV quan sát, bao quát lớp, kịp thời phát hiện khó khăn để hỗ trợ, hướng dẫn HS.",
+        "* **Bước 3: Báo cáo, thảo luận:** Đại diện HS lên bảng chữa bài / báo cáo kết quả; các HS khác theo dõi, nhận xét, đối chiếu bài làm.",
+        "* **Bước 4: Kết luận, nhận định:** GV nhận xét thái độ làm việc, đánh giá kết quả, chuẩn hóa lời giải chi tiết và chốt phương pháp giải."
       ];
     } else if (isVanDung) {
       toChuc = [
-        "**Bước 1: Chuyển giao nhiệm vụ:** GV giao bài toán thực tiễn / nhiệm vụ tình huống / thử thách kiến thức cho HS thực hiện.",
-        "**Bước 2: Thực hiện nhiệm vụ:** HS vận dụng kiến thức bài học để nghiên cứu, trao đổi nhóm hoặc hoàn thiện nhiệm vụ ở lớp / tại nhà.",
-        "**Bước 3: Báo cáo, thảo luận:** HS nộp sản phẩm / đại diện trình bày phương án giải quyết vào tiết học tiếp theo; cả lớp cùng nhận xét, phản biện.",
-        "**Bước 4: Kết luận, nhận định:** GV nhận xét, đánh giá tinh thần tự học, khả năng vận dụng sáng tạo và tuyên dương các sản phẩm tốt."
+        "* **Bước 1: Chuyển giao nhiệm vụ:** GV giao bài toán thực tiễn / nhiệm vụ tình huống / thử thách kiến thức cho HS thực hiện.",
+        "* **Bước 2: Thực hiện nhiệm vụ:** HS vận dụng kiến thức bài học để nghiên cứu, trao đổi nhóm hoặc hoàn thiện nhiệm vụ ở lớp / tại nhà.",
+        "* **Bước 3: Báo cáo, thảo luận:** HS nộp sản phẩm / đại diện trình bày phương án giải quyết vào tiết học tiếp theo; cả lớp cùng nhận xét, phản biện.",
+        "* **Bước 4: Kết luận, nhận định:** GV nhận xét, đánh giá tinh thần tự học, khả năng vận dụng sáng tạo và tuyên dương các sản phẩm tốt."
       ];
     } else {
       toChuc = [
-        "**Bước 1: Chuyển giao nhiệm vụ:** GV phổ biến nhiệm vụ học tập rõ ràng, cụ thể cho học sinh.",
-        "**Bước 2: Thực hiện nhiệm vụ:** HS tích cực làm việc cá nhân / nhóm dưới sự hướng dẫn, quan sát của GV.",
-        "**Bước 3: Báo cáo, thảo luận:** Đại diện HS trình bày kết quả, các nhóm thảo luận, nhận xét và phản hồi.",
-        "**Bước 4: Kết luận, nhận định:** GV tổng kết, đánh giá quá trình học tập và chính xác hóa kiến thức."
+        "* **Bước 1: Chuyển giao nhiệm vụ:** GV phổ biến nhiệm vụ học tập rõ ràng, cụ thể cho học sinh.",
+        "* **Bước 2: Thực hiện nhiệm vụ:** HS tích cực làm việc cá nhân / nhóm dưới sự hướng dẫn, quan sát của GV.",
+        "* **Bước 3: Báo cáo, thảo luận:** Đại diện HS trình bày kết quả, các nhóm thảo luận, nhận xét và phản hồi.",
+        "* **Bước 4: Kết luận, nhận định:** GV tổng kết, đánh giá quá trình học tập và chính xác hóa kiến thức."
       ];
     }
   }
@@ -457,6 +529,7 @@ export const ensureAllActivitiesInTwoColumnTable = (text: string): string => {
   let inSectionIII = false;
   let currentActivityLines: string[] = [];
   let isCollectingActivity = false;
+  const hasSectionIII = lines.some(l => isSectionIIIHeader(l));
 
   const flushActivity = () => {
     if (currentActivityLines.length > 0) {
@@ -479,8 +552,8 @@ export const ensureAllActivitiesInTwoColumnTable = (text: string): string => {
       continue;
     }
 
-    // Check if an activity starts (prioritize before checking section end)
-    if (isActivityHeader(trimmed)) {
+    // Check if an activity starts (TUYỆT ĐỐI KHÔNG nhảy khung bảng trước "III. Tiến trình dạy học" nếu tài liệu có Phần III)
+    if ((inSectionIII || !hasSectionIII) && isActivityHeader(trimmed)) {
       flushActivity();
       inSectionIII = true;
       isCollectingActivity = true;
