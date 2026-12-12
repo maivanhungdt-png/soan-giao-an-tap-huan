@@ -72,34 +72,119 @@ const isStepLine = (line: string): boolean => {
 };
 
 /**
+ * Sửa lỗi dấu ** (in đậm) bị lẻ / thiếu dấu đóng trên cùng 1 dòng (ngoài công thức toán & thẻ HTML)
+ */
+export const repairLineBoldDelimiters = (line: string): string => {
+  if (!line || !line.includes('**')) return line;
+  const protectedTokens: string[] = [];
+  const masked = line.replace(/(\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$|<[^>]+>)/g, (m) => {
+    const idx = protectedTokens.length;
+    protectedTokens.push(m);
+    return `\uE000${idx}\uE001`;
+  });
+  const restore = (s: string) => s.replace(/\uE000(\d+)\uE001/g, (_m, i) => protectedTokens[Number(i)] || '');
+
+  const boldMarkers = masked.match(/\*\*/g);
+  if (!boldMarkers || boldMarkers.length % 2 === 0) return line;
+
+  const openBulletOrStart = masked.match(/^([\s\-\+•]*)\*\*(.+)$/);
+  if (openBulletOrStart && !openBulletOrStart[2].includes('**')) {
+    const bullet = openBulletOrStart[1];
+    const body = openBulletOrStart[2].trim();
+    const colonMatch = body.match(/^([^:\n]{2,80}:)\s+(.+)$/);
+    if (colonMatch) {
+      return restore(`${bullet}**${colonMatch[1]}** ${colonMatch[2]}`);
+    }
+    return restore(`${bullet}**${body}**`);
+  }
+
+  if (masked.trimEnd().endsWith('**') && boldMarkers.length === 1) {
+    return restore(masked.replace(/\*\*+\s*$/, '').trimEnd());
+  }
+  return line;
+};
+
+/**
+ * Chuẩn hóa đề mục ở Cột 2 (Sản phẩm / Kết quả hoạt động):
+ * bỏ dấu ** thừa/lẻ và luôn in đậm đúng phần đề mục (**...**).
+ */
+export const formatCol2HeadingBold = (rawLine: string): string => {
+  let s = repairLineBoldDelimiters(rawLine.trim());
+  if (!s || /^<table\b/i.test(s)) return s;
+  if (/^\s*\[[^\]]+\]\s*$/.test(s) || /^!\[[^\]]*\]\([^)]+\)$/.test(s)) return s;
+
+  const numberedHeading = s.match(/^([\s\-\+•]*)(?:\*\*)?(\d+\.\s*[A-ZÀ-Ỹ][a-zA-ZÀ-ỹ][^\n]*?)(?:\*\*)?$/);
+  if (numberedHeading) {
+    const bullet = numberedHeading[1].includes('+') ? '+ ' : (numberedHeading[1].includes('-') ? '- ' : '');
+    const inner = numberedHeading[2].replace(/\*\*/g, '').trim();
+    const isMathLine = /^\d+\.\s*(?:[xyzabtuv]\b|\$)/.test(inner) || /=|\\frac|\\sqrt/.test(inner);
+    if (!isMathLine) {
+      const colonSplit = inner.match(/^([^:\n]{3,80}:)\s+(.+)$/);
+      if (colonSplit) {
+        return `${bullet}**${colonSplit[1].trim()}** ${colonSplit[2].trim()}`;
+      }
+      return `${bullet}**${inner}**`;
+    }
+  }
+
+  const col2LabelMatch = s.match(/^([\s\-\+•]*)(?:\*\*)?(Định\s*nghĩa(?:\s*[^\n:]+)?|Định\s*l[íý](?:\s*[^\n:]+)?|Tính\s*chất(?:\s*[^\n:]+)?|Hệ\s*quả(?:\s*[^\n:]+)?|Khái\s*niệm(?:\s*[^\n:]+)?|Ví\s*dụ\s*\d*|Luyện\s*tập\s*[\d\*]*|Thực\s*hành\s*[\d\*]*|Vận\s*dụng\s*\d*|Thử\s*thách\s*(?:nhỏ)?|HĐ\s*\d+|Hoạt\s*động\s*\d+|Khám\s*phá|Bài\s*toán\s*mở\s*đầu|Tình\s*huống\s*mở\s*đầu|Mở\s*đầu|Bài\s*(?:tập\s*)?\d+(?:\.\d+)?|Câu\s*(?:hỏi\s*(?:phụ\s*)?)?\d*|Quy\s*tắc|Kết\s*luận|Hộp\s*kiến\s*thức|Khung\s*kiến\s*thức|Nhận\s*xét|Chú\s*ý|Tranh\s*luận|\?:|\?\d+|ĐS|Đ\/s|Đáp\s*số|Đáp\s*án|Lời\s*giải|Hướng\s*dẫn\s*giải|Dự\s*đoán)(?::|\*\*)?(?:[ \t]+(.*))?$/i);
+  if (col2LabelMatch) {
+    const bullet = col2LabelMatch[1].includes('+') ? '+ ' : (col2LabelMatch[1].includes('-') ? '- ' : '');
+    const rawLabel = col2LabelMatch[2].replace(/\*\*/g, '').trim();
+    const rest = (col2LabelMatch[3] || '').trim();
+    const hasTrailingColonInSource = new RegExp(`${rawLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'i').test(s);
+    const cleanLabel = (rawLabel.endsWith(':') || (!hasTrailingColonInSource && /^(?:Định\s*nghĩa|Định\s*l[íý]|Tính\s*chất|Hệ\s*quả|Khái\s*niệm)\b/i.test(rawLabel) && !rest))
+      ? rawLabel
+      : (rawLabel.endsWith(':') ? rawLabel : `${rawLabel}:`);
+    return rest ? `${bullet}**${cleanLabel}** ${repairLineBoldDelimiters(rest)}` : `${bullet}**${cleanLabel}**`;
+  }
+
+  return s;
+};
+
+/**
  * Nhận diện các dòng mô tả hành động tổ chức của GV / HS (nhận nhiệm vụ, thảo luận, trình bày bảng,
  * theo dõi, đối chiếu, nhận xét...) để giữ/kéo đúng về Cột 1 (Tổ chức thực hiện), không để rơi sang Cột 2 (Sản phẩm).
  */
 export const classifyProceduralCol1Action = (rawLine: string): 1 | 2 | 3 | 4 | null => {
   const clean = rawLine
     .replace(/<[^>]+>/g, ' ')
+    .replace(/\*\*/g, '')
     .replace(/^[\s\*\-\+•_]+/, '')
     .replace(/[\*\s_]+$/, '')
     .trim();
   if (!clean) return null;
 
-  if (/^(?:Bài\s*làm|Đáp\s*án|Đáp\s*số|ĐS\b|Lời\s*giải|Hướng\s*dẫn\s*giải|Sản\s*phẩm|Kết\s*quả|Câu\s*trả\s*lời|Nội\s*dung\s*kiến\s*thức|Kiến\s*thức\s*trọng\s*tâm|Hộp\s*kiến\s*thức|Khung\s*kiến\s*thức|Quy\s*tắc|Kết\s*luận:|Nhận\s*xét:|Chú\s*ý:|Ví\s*dụ|Luyện\s*tập|Vận\s*dụng|Bài\s*(?:tập\s*)?\d)/i.test(clean)) {
+  if (/^(?:\d+\.\s*[A-ZÀ-Ỹ]|Bài\s*làm|Đáp\s*án|Đáp\s*số|ĐS\b|Lời\s*giải|Hướng\s*dẫn\s*giải|Sản\s*phẩm|Kết\s*quả|Câu\s*trả\s*lời|Nội\s*dung\s*kiến\s*thức|Kiến\s*thức\s*trọng\s*tâm|Hộp\s*kiến\s*thức|Khung\s*kiến\s*thức|Định\s*nghĩa|Định\s*l[íý]|Tính\s*chất|Hệ\s*quả|Khái\s*niệm|Quy\s*tắc|Kết\s*luận:|Nhận\s*xét:|Chú\s*ý:|Ví\s*dụ|Luyện\s*tập|Vận\s*dụng|Bài\s*(?:tập\s*)?\d)/i.test(clean)) {
     return null;
   }
-  if (/hoàn\s*thành\s*(?:các\s*)?bài\s*tập|bài\s*làm\s*hoàn\s*chỉnh|đáp\s*án\s*(?:và\s*)?lời\s*giải/i.test(clean)) {
+
+  const hasProceduralVerb = /(?:tiếp\s*nhận|nhận\s*nhiệm\s*vụ|lắng\s*nghe|đọc\s*(?:kĩ|kỹ|SGK|đề|mục|thông\s*tin)|thực\s*hiện\s*(?:cá\s*nhân|nhóm|cặp\s*đôi|nhiệm\s*vụ|HĐ|hoạt\s*động|yêu\s*cầu)|làm\s*việc\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|hoạt\s*động\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|thảo\s*luận|trao\s*đổi|suy\s*nghĩ|tìm\s*hiểu|nghiên\s*cứu|làm\s*bài(?:\s*tập)?\s*(?:vào\s*vở|cá\s*nhân|nhóm)|hoàn\s*thiện\s*nhiệm\s*vụ|quan\s*sát|hỗ\s*trợ|bao\s*quát|trình\s*bày|lên\s*bảng|báo\s*cáo|theo\s*dõi|đối\s*chiếu|nhận\s*xét|phản\s*biện|góp\s*ý|chốt|chuẩn\s*hóa|ghi\s*(?:bài|kiến\s*thức\s*vào\s*vở))/i.test(clean);
+
+  if (!hasProceduralVerb && /hoàn\s*thành\s*(?:các\s*)?bài\s*tập|bài\s*làm\s*hoàn\s*chỉnh|đáp\s*án\s*(?:và\s*)?lời\s*giải/i.test(clean)) {
     return null;
   }
 
   const startsWithActor = /^(?:GV|Giáo\s*viên|HS|Học\s*sinh|Cả\s*lớp|Các\s*nhóm|Nhóm\s*(?:HS)?|Đại\s*diện(?:\s*(?:HS|nhóm))?|Từng\s*HS)\b/i.test(clean);
   if (!startsWithActor) return null;
 
+  const colonIdx = clean.indexOf(':');
+  if (colonIdx > 0 && colonIdx < clean.length - 5) {
+    const afterColon = clean.slice(colonIdx + 1).trim();
+    const beforeColon = clean.slice(0, colonIdx).trim();
+    if (/^(?:Đại\s*diện|Nhóm|HS|Học\s*sinh)/i.test(beforeColon) &&
+        !/(?:tiếp\s*nhận|nhận\s*nhiệm\s*vụ|thực\s*hiện|thảo\s*luận|làm\s*việc|trình\s*bày\s*bảng|theo\s*dõi|nhận\s*xét)/i.test(afterColon)) {
+      return null;
+    }
+  }
+
   if (/(?:tiếp\s*nhận\s*nhiệm\s*vụ|nhận\s*nhiệm\s*vụ|lắng\s*nghe\s*(?:GV\s*)?(?:giao|hướng\s*dẫn|phổ\s*biến)|đọc\s*(?:kĩ\s*|kỹ\s*)?(?:yêu\s*cầu|đề\s*bài|nhiệm\s*vụ)|giao\s*nhiệm\s*vụ|chuyển\s*giao\s*nhiệm\s*vụ|phổ\s*biến\s*nhiệm\s*vụ)/i.test(clean)) {
     return 1;
   }
-  if (/(?:thực\s*hiện\s*nhiệm\s*vụ|làm\s*việc\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|hoạt\s*động\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|thảo\s*luận\s*(?:nhóm|cặp\s*đôi)?|trao\s*đổi\s*(?:nhóm|cặp\s*đôi|bài)|suy\s*nghĩ|làm\s*bài(?:\s*tập)?\s*(?:vào\s*vở|cá\s*nhân|nhóm)|hoàn\s*thiện\s*nhiệm\s*vụ|nghiên\s*cứu\s*SGK|quan\s*sát[,\s]+(?:bao\s*quát|hỗ\s*trợ|nhắc\s*nhở))/i.test(clean)) {
+  if (/(?:thực\s*hiện\s*(?:cá\s*nhân|nhóm|cặp\s*đôi|nhiệm\s*vụ|HĐ\s*\d*|hoạt\s*động|yêu\s*cầu)|làm\s*việc\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|hoạt\s*động\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|thảo\s*luận(?:\s*(?:nhóm|cặp\s*đôi))?|trao\s*đổi(?:\s*(?:nhóm|cặp\s*đôi|bài))?|suy\s*nghĩ|tìm\s*hiểu|làm\s*bài(?:\s*tập)?\s*(?:vào\s*vở|cá\s*nhân|nhóm)|hoàn\s*thiện\s*nhiệm\s*vụ|nghiên\s*cứu\s*(?:SGK|tài\s*liệu)|đọc\s*(?:SGK|thông\s*tin|mục)|quan\s*sát[,\s]+(?:bao\s*quát|hỗ\s*trợ|nhắc\s*nhở))/i.test(clean)) {
     return 2;
   }
-  if (/(?:trình\s*bày(?:\s*(?:bảng|lên\s*bảng|kết\s*quả|trước\s*lớp|sản\s*phẩm))?|lên\s*bảng(?:\s*(?:chữa|làm|trình\s*bày|viết))?|báo\s*cáo(?:\s*(?:kết\s*quả|sản\s*phẩm|bài\s*làm))?|theo\s*dõi(?:\s*và\s*đối\s*chiếu|\s*bài\s*làm|,\s*nhận\s*xét)?|đối\s*chiếu\s*bài\s*làm|nhận\s*xét[,\s]+(?:bổ\s*sung|góp\s*ý|chữa\s*bài|phản\s*biện)|phản\s*biện|góp\s*ý\s*cho\s*bạn)/i.test(clean)) {
+  if (/(?:trình\s*bày(?:\s*(?:bảng|lên\s*bảng|kết\s*quả|trước\s*lớp|sản\s*phẩm))?|lên\s*bảng(?:\s*(?:chữa|làm|trình\s*bày|viết))?|báo\s*cáo(?:\s*(?:kết\s*quả|sản\s*phẩm|bài\s*làm))?|theo\s*dõi(?:\s*và\s*đối\s*chiếu|\s*bài\s*làm|,\s*nhận\s*xét)?|đối\s*chiếu\s*bài\s*làm|nhận\s*xét[,\s]+(?:bổ\s*sung|góp\s*ý|chữa\s*bài|phản\s*biện)|phản\s*biện|góp\s*ý\s*cho\s*bạn|(?:phát\s*biểu|trả\s*lời)\s*(?:câu\s*hỏi|ý\s*kiến|miệng)?\.?$)/i.test(clean)) {
     return 3;
   }
   if (/^(?:GV|Giáo\s*viên)\b.*?(?:nhận\s*xét|đánh\s*giá|chốt|tổng\s*kết|chuẩn\s*hóa|chữa\s*bài)/i.test(clean) ||
@@ -132,6 +217,64 @@ const insertProceduralActionIntoCol1 = (col1: string[], actionLine: string, step
       col1.push(normalizedBullet);
     }
   }
+};
+
+/**
+ * Quét hai ô (Cột 1 | Cột 2) để kéo toàn bộ bước hoặc hành động HS/GV sót ở Cột 2 về Cột 1 & chuẩn hóa đề mục in đậm Cột 2.
+ */
+export const relocateAndSanitizeActivityCells = (
+  col1Text: string,
+  col2Text: string
+): { col1Text: string; col2Text: string } => {
+  const splitCellSegments = (raw: string): string[] => {
+    if (!raw || !raw.trim()) return [];
+    const tableBlocks: string[] = [];
+    const masked = raw.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (m) => {
+      const idx = tableBlocks.length;
+      tableBlocks.push(m);
+      return `<br>\uE002TBL${idx}\uE003<br>`;
+    });
+    return splitMergedStepsInCell(masked)
+      .split(/<br\s*\/?>|\r?\n/gi)
+      .map((p) => p.replace(/\uE002TBL(\d+)\uE003/g, (_m, i) => tableBlocks[Number(i)] || '').trim())
+      .filter(Boolean);
+  };
+
+  const col1Lines = splitCellSegments(col1Text).map((l) =>
+    isStepLine(l) ? normalizeStepFormatting(l) : repairLineBoldDelimiters(l)
+  );
+  const col2RawLines = splitCellSegments(col2Text);
+  const keptCol2Lines: string[] = [];
+  const relocatedActions: Array<{ line: string; step: 1 | 2 | 3 | 4 }> = [];
+
+  for (const sp of col2RawLines) {
+    if (isStepLine(sp)) {
+      col1Lines.push(normalizeStepFormatting(sp));
+    } else {
+      const actionStep = classifyProceduralCol1Action(sp);
+      if (actionStep !== null) {
+        relocatedActions.push({ line: sp, step: actionStep });
+      } else {
+        keptCol2Lines.push(formatCol2HeadingBold(sp));
+      }
+    }
+  }
+
+  for (const rel of relocatedActions) {
+    insertProceduralActionIntoCol1(col1Lines, rel.line, rel.step);
+  }
+
+  if (keptCol2Lines.length === 0) {
+    keptCol2Lines.push(
+      "- Học sinh hoàn thành các nhiệm vụ học tập theo yêu cầu của giáo viên.",
+      "- Lời giải, kết quả chi tiết các bài tập / hoạt động."
+    );
+  }
+
+  return {
+    col1Text: col1Lines.join('<br>'),
+    col2Text: keptCol2Lines.join('<br>')
+  };
 };
 
 // Helper to check if a line is an Activity header
@@ -325,7 +468,7 @@ export const repairBrokenTableInBlock = (block: string): string => {
     if (actionStep !== null) {
       insertProceduralActionIntoCol1(safeCol1Items, item, actionStep);
     } else {
-      sweptCol2.push(item);
+      sweptCol2.push(formatCol2HeadingBold(item));
     }
   }
   col2Items.length = 0;
@@ -495,7 +638,7 @@ export const convertActivityBlockToTable = (activityBlock: string): string => {
     if (actionStep !== null) {
       insertProceduralActionIntoCol1(toChuc, spItem, actionStep);
     } else {
-      filteredSanPham.push(spItem);
+      filteredSanPham.push(formatCol2HeadingBold(spItem));
     }
   }
   sanPham = filteredSanPham;
@@ -608,9 +751,10 @@ export const moveImagesFromToChucToSanPham = (text: string): string => {
           const imgBlock = extractedImgs.join('<br>');
           const trimmedC2 = c2.trim();
           c2 = trimmedC2 ? ` ${imgBlock}<br>${trimmedC2} ` : ` ${imgBlock} `;
-          result.push(`| ${c1.trim()} |${c2}|`);
-          continue;
         }
+        const relocatedRow = relocateAndSanitizeActivityCells(c1, c2);
+        result.push(`| ${relocatedRow.col1Text} | ${relocatedRow.col2Text} |`);
+        continue;
       }
       insideActivityTable = false;
     } else {

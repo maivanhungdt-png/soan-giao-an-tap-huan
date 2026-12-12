@@ -33,7 +33,7 @@ import FileSaver from 'file-saver';
 import { imageCache, lookupCachedImage, getUniqueValidEducationalImages } from '../services/imageCache';
 import { EducationalImageRenderer } from './EducationalImageRenderer';
 import { detectDiagramType, generateEducationalDiagramSvg, convertSvgToPngDataUrl } from '../utils/diagramGenerator';
-import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell } from '../utils/tableFormatter';
+import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell, relocateAndSanitizeActivityCells, repairLineBoldDelimiters } from '../utils/tableFormatter';
 import { repairRacToFrac, autoConvertPlainTextToLatex, convertMathImageTagsToLatex, ensureFormulasAreProperLatex, ensureSpaceAroundMath } from '../utils/mathFormatter';
 import { parseLatexToDocxMath } from '../utils/mathDocxParser';
 import { sanitizeMathAcrossText } from '../utils/mathSanitizer';
@@ -242,11 +242,16 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     clean = clean.split(/\r?\n/).map(ln => {
       if (ln.trim().startsWith('|') && /Bước\s*[1-4]\s*:/i.test(ln)) {
         const splitLn = splitMergedStepsInCell(ln);
-        return splitLn.split('|').map(cell => {
+        const rawCells = splitLn.split('|');
+        if (rawCells.length === 4 && rawCells[0].trim() === '' && rawCells[3].trim() === '') {
+          const relocated = relocateAndSanitizeActivityCells(rawCells[1], rawCells[2]);
+          return `| ${relocated.col1Text} | ${relocated.col2Text} |`;
+        }
+        return rawCells.map(cell => {
           if (!cell.trim() || !/Bước\s*[1-4]\s*:/i.test(cell)) return cell;
           return ' ' + cell.split(/<br\s*\/?>/gi).map(p => {
             const pt = p.trim();
-            return /^[\s\*\-\+•_]*Bước\s*[1-4]\s*:/i.test(pt) ? normalizeStepFormatting(pt) : pt;
+            return /^[\s\*\-\+•_]*Bước\s*[1-4]\s*:/i.test(pt) ? normalizeStepFormatting(pt) : repairLineBoldDelimiters(pt);
           }).join('<br>') + ' ';
         }).join('|');
       }
@@ -429,6 +434,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
 
                      unescapedSeg = unescapedSeg.replace(/[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '');
                      unescapedSeg = repairRacToFrac(unescapedSeg);
+                     unescapedSeg = unescapedSeg.replace(/\*\*/g, '');
 
                      // Use inherited color if available
                      const runOptions: any = {
@@ -458,7 +464,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
   const parseTextWithFormatting = (text: string, inheritedStyles: any = {}): any[] => {
     const runs: any[] = [];
     // Prioritize Image tags and HTML tags OVER markdown to prevent `_` or `*` from breaking image tags or tag pairs.
-    const regex = /(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh\s*ảnh|Tranh\s*vẽ|Tranh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|<img\b[^>]*>|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$|<span\s+[^>]*style="[^"]*color:\s*(?:red|#ff0000|#f00|#FF0000)[^"]*"[^>]*>[\s\S]*?<\/span>|<span\s+style="color:\s*red;?">[\s\S]*?<\/span>|<font\s+[^>]*color="?(?:red|#ff0000|#f00|#FF0000)"?[^>]*>[\s\S]*?<\/font>|<font\s+color="red">[\s\S]*?<\/font>|<span\s+[^>]*style="[^"]*color:\s*blue;?"[^>]*>[\s\S]*?<\/span>|<font\s+[^>]*color="blue"[^>]*>[\s\S]*?<\/font>|<sub\s*>[\s\S]*?<\/sub\s*>|<sup\s*>[\s\S]*?<\/sup\s*>|\*\*[^\*\n\r]+\*\*|(?<!\*)\*(?!\*)[^\*\n\r]+(?<!\*)\*(?!\*)|_[^_\n]+_)/gi;
+    const regex = /(\[[^\]\n]*?(?:HINHANHGOC|HINH_ANH_GOC|HINH_ANH|HINHANH|IMG|IMAGE|HÌNH_ẢNH_GỐC|HÌNH_ẢNH|HÌNH_VẼ_GỐC|HÌNH_VẼ|HÌNH_MINH_HỌA|HÌNH|HINH|ẢNH_GỐC|ẢNH|ANH|SƠ_ĐỒ|SO_DO|BIỂU_ĐỒ|BIEU_DO|ĐỒ_THỊ|DO_THI|TRANH_ẢNH|TRANH|Hình\s*ảnh\s*gốc|Hình\s*ảnh|Hình\s*vẽ\s*gốc|Hình\s*vẽ|Hình\s*minh\s*họa|Hình|Ảnh\s*gốc|Ảnh\s*minh\s*họa|Ảnh|Biểu\s*đồ|Đồ\s*thị|Tranh\s*ảnh|Tranh\s*vẽ|Tranh|Sơ\s*đồ|Hinh\s*anh|Hinh\s*ve)[\s_:.\-0-9a-zA-ZÀ-ỹ*]*\]|!\[[^\]]*\]\([^)]+\)|<img\b[^>]*>|\$\$[\s\S]*?\$\$|\$[^\$\n\r]+?\$|<span\s+[^>]*style="[^"]*color:\s*(?:red|#ff0000|#f00|#FF0000)[^"]*"[^>]*>[\s\S]*?<\/span>|<span\s+style="color:\s*red;?">[\s\S]*?<\/span>|<font\s+[^>]*color="?(?:red|#ff0000|#f00|#FF0000)"?[^>]*>[\s\S]*?<\/font>|<font\s+color="red">[\s\S]*?<\/font>|<span\s+[^>]*style="[^"]*color:\s*blue;?"[^>]*>[\s\S]*?<\/span>|<font\s+[^>]*color="blue"[^>]*>[\s\S]*?<\/font>|<sub\s*>[\s\S]*?<\/sub\s*>|<sup\s*>[\s\S]*?<\/sup\s*>|\*\*(?:(?!\*\*).)+?\*\*|(?<!\*)\*(?!\*)[^\*\n\r]+(?<!\*)\*(?!\*)|_[^_\n]+_)/gi;
     const parts = text.split(regex);
 
     parts.forEach(part => {
@@ -663,7 +669,12 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
       
       parts.forEach((part, index) => {
           if (part.trim() || parts.length === 1) {
-              const sanitizedPart = sanitizeMathAcrossText(part.trim() || " ");
+              const normalizedLines = part
+                .split(/<br\s*\/?>|\r?\n/gi)
+                .map(ln => ln.trim())
+                .filter(Boolean)
+                .map(ln => sanitizeMathAcrossText(repairLineBoldDelimiters(ln)));
+              const sanitizedPart = normalizedLines.join('<br>') || ' ';
               children.push(new Paragraph({
                     children: parseTextWithFormatting(sanitizedPart, baseStyles),
                     spacing: { before: 120, after: 0, line: 240, lineRule: LineRuleType.AUTO },
@@ -830,6 +841,10 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
 
             col0Text = col0Text.replace(/^\*\s*/, "").replace(/^\\s+/, "");
             col1Text = col1Text.replace(/^\*\s*/, "").replace(/^\\s+/, "");
+
+            const relocatedFinal = relocateAndSanitizeActivityCells(col0Text, col1Text);
+            col0Text = relocatedFinal.col1Text;
+            col1Text = relocatedFinal.col2Text;
 
             const contentRow = new TableRow({
                 children: [
