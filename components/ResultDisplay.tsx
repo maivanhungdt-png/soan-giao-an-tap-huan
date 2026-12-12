@@ -36,6 +36,7 @@ import { detectDiagramType, generateEducationalDiagramSvg, convertSvgToPngDataUr
 import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell } from '../utils/tableFormatter';
 import { repairRacToFrac, autoConvertPlainTextToLatex, convertMathImageTagsToLatex, ensureFormulasAreProperLatex, ensureSpaceAroundMath } from '../utils/mathFormatter';
 import { parseLatexToDocxMath } from '../utils/mathDocxParser';
+import { sanitizeMathAcrossText } from '../utils/mathSanitizer';
 
 interface ResultDisplayProps {
   result: string | null;
@@ -662,8 +663,9 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
       
       parts.forEach((part, index) => {
           if (part.trim() || parts.length === 1) {
+              const sanitizedPart = sanitizeMathAcrossText(part.trim() || " ");
               children.push(new Paragraph({
-                    children: parseTextWithFormatting(part.trim() || " ", baseStyles),
+                    children: parseTextWithFormatting(sanitizedPart, baseStyles),
                     spacing: { before: 120, after: 0, line: 240, lineRule: LineRuleType.AUTO },
                     indent: { firstLine: 0, left: 0, right: 0 },
                     alignment: isHeaderRow ? AlignmentType.CENTER : AlignmentType.LEFT

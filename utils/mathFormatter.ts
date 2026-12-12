@@ -1,4 +1,5 @@
 import { imageCache, CachedImage, lookupCachedImage } from '../services/imageCache';
+import { sanitizeMathAcrossText } from './mathSanitizer';
 
 /**
  * Phục hồi 100% công thức phân số bị lỗi tiền tố \f hoặc rac thành chuẩn LaTeX \frac{...}{...}
@@ -236,34 +237,7 @@ export const autoConvertPlainTextToLatex = (text: string): string => {
  * (KHÔNG BAO GIỜ ghép nhầm văn bản giữa 2 công thức trên cùng một dòng)
  */
 export const ensureSpaceAroundMath = (text: string): string => {
-  if (!text) return "";
-  const tokens = text.split(/(\$\$[\s\S]+?\$\$|\$[^\$\n\r]+?\$)/g);
-  for (let i = 0; i < tokens.length; i++) {
-    if (i % 2 === 1) {
-      if (tokens[i].startsWith('$$') && tokens[i].endsWith('$$')) {
-        const inner = tokens[i].slice(2, -2).trim();
-        tokens[i] = inner ? `$$${inner}$$` : '';
-      } else if (tokens[i].startsWith('$') && tokens[i].endsWith('$')) {
-        const inner = tokens[i].slice(1, -1).trim();
-        tokens[i] = inner ? `$${inner}$` : '';
-      }
-      if (tokens[i]) {
-        const prev = tokens[i - 1] || '';
-        const next = tokens[i + 1] || '';
-        if (/[a-zA-Z0-9À-ỹ\)]$/.test(prev)) {
-          tokens[i - 1] = `${prev} `;
-        }
-        if (/^[a-zA-Z0-9À-ỹ\(]/.test(next)) {
-          tokens[i + 1] = ` ${next}`;
-        } else if (next === '' && i + 2 < tokens.length && tokens[i + 2]) {
-          tokens[i + 1] = ' ';
-        }
-      }
-    } else if (tokens[i]) {
-      tokens[i] = tokens[i].replace(/([à-ỹÀ-Ỹ][a-zA-Z]{0,2}?)([xyzabtuv]\^[0-9a-zA-Z{}]+|\d+[xyzabtuv]\b)/g, '$1 $2');
-    }
-  }
-  return tokens.join('');
+  return sanitizeMathAcrossText(text);
 };
 
 /**
