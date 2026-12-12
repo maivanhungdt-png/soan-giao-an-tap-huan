@@ -773,7 +773,7 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
     const requestConfig: any = {
        temperature: 0.2
     };
-    if (modelId.includes("2.5") || modelId.includes("3.")) {
+    if ((modelId.includes("2.5-flash") || modelId.includes("3.")) && !modelId.includes("pro")) {
       requestConfig.thinkingConfig = {
         thinkingBudget: 0
       };

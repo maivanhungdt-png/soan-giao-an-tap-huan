@@ -78,6 +78,9 @@ export const getUniqueValidEducationalImages = (): { key: string; num: number | 
 
 export const lookupCachedImage = (tagOrId: string): CachedImage | null => {
   if (!tagOrId) return null;
+  if (tagOrId.startsWith('cached://')) {
+    tagOrId = tagOrId.slice(9);
+  }
   if (tagOrId.startsWith('data:image/') || tagOrId.startsWith('blob:') || tagOrId.startsWith('http://') || tagOrId.startsWith('https://')) {
     return { id: 'inline', dataUrl: tagOrId, width: 280, height: 200 };
   }

@@ -1485,7 +1485,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
        if (cachedImg && typeof cachedImg.dataUrl === 'string' && cachedImg.dataUrl.trim() !== '') {
            const iconAttr = cachedImg.isPictogramIcon ? ' data-pictogram="true"' : '';
            const defaultAlt = cachedImg.isPictogramIcon ? `Biểu tượng ${num}` : `Hình ${num}: Minh họa trực quan`;
-           return `<img src="${cachedImg.dataUrl}" alt="${(p1 || defaultAlt).replace(/"/g, '&quot;')}" data-img-num="${num}"${iconAttr} />`;
+           const cacheSrc = cachedImg.id && cachedImg.id !== 'inline' ? `cached://${cachedImg.id}` : cachedImg.dataUrl;
+           return `<img src="${cacheSrc}" alt="${(p1 || defaultAlt).replace(/"/g, '&quot;')}" data-img-num="${num}"${iconAttr} />`;
        }
 
        return `<div class="my-2 p-2 bg-slate-50 border border-slate-200 rounded text-center text-xs text-slate-500 italic">[Hình vẽ gốc ${num}]</div>`;
@@ -1504,24 +1505,25 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     html = html.replace(/\[MATH:\s*([\s\S]*?)\]/g, (match, content) => `$${content.trim()}$`);
     html = ensureSpaceAroundMath(html);
 
-    // Render KaTeX block math $$...$$ directly into HTML for 100% crisp formulas
-    html = html.replace(/\$\$([\s\S]*?)\$\$/g, (match, expr) => {
-      try {
-        const rendered = katex.renderToString(expr.trim(), { displayMode: true, throwOnError: false });
-        return `<div class="katex-display-wrapper my-2 text-center overflow-x-auto">${rendered}</div>`;
-      } catch (e) {
-        return match;
-      }
-    });
-
-    // Render KaTeX inline math $...$ directly into HTML for 100% crisp formulas
     html = html.replace(/^(\s*)\*\s+(\*\*Bước\s*[1-4])/gm, '$1&#42; $2');
-    html = html.replace(/\$([^\$\n\r]+?)\$/g, (match, expr) => {
-      try {
-        return katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false });
-      } catch (e) {
-        return match;
-      }
+    // Chỉ render KaTeX trước bên trong thẻ HTML <table>...</table>; phần Markdown giao cho remarkMath + rehypeKatex để tránh phình chuỗi 20x
+    html = html.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (tbl) => {
+      let outTbl = tbl.replace(/\$\$([\s\S]*?)\$\$/g, (match, expr) => {
+        try {
+          const rendered = katex.renderToString(expr.trim(), { displayMode: true, throwOnError: false });
+          return `<div class="katex-display-wrapper my-2 text-center overflow-x-auto">${rendered}</div>`;
+        } catch {
+          return match;
+        }
+      });
+      outTbl = outTbl.replace(/\$([^\$\n\r]+?)\$/g, (match, expr) => {
+        try {
+          return katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false });
+        } catch {
+          return match;
+        }
+      });
+      return outTbl;
     });
 
     return html;
@@ -1647,7 +1649,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                 remarkPlugins={[remarkMath, remarkGfm, remarkBreaks]} 
                 rehypePlugins={[rehypeRaw, rehypeKatex]}
                 urlTransform={(url) => {
-                  if (url && (url.startsWith('data:image/') || url.startsWith('blob:'))) {
+                  if (url && (url.startsWith('cached://') || url.startsWith('data:image/') || url.startsWith('blob:'))) {
                     return url;
                   }
                   return defaultUrlTransform(url);
@@ -1657,9 +1659,10 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                     if (!src || typeof src !== 'string' || src.trim() === '') {
                       return null;
                     }
-                    let realSrc = src;
+                    const normalizedSrc = src.startsWith('cached://') ? src.slice(9) : src;
+                    let realSrc = normalizedSrc;
                     if (!realSrc.startsWith('data:image/') && !realSrc.startsWith('blob:') && !realSrc.startsWith('http://') && !realSrc.startsWith('https://')) {
-                      const cached = lookupCachedImage(src) || lookupCachedImage(alt || '');
+                      const cached = lookupCachedImage(normalizedSrc) || lookupCachedImage(alt || '');
                       if (cached?.dataUrl) {
                         realSrc = cached.dataUrl;
                       } else {
@@ -1696,7 +1699,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
                         src={realSrc}
                         alt={alt || `Hình vẽ / Sơ đồ minh họa ${num}`}
                         num={num}
-                        id={src}
+                        id={normalizedSrc}
                       />
                     );
                   }

@@ -1153,16 +1153,37 @@ const ContentInput: React.FC<ContentInputProps> = ({
             return replacementTag;
         };
 
-        const measureImageDimensions = async (dataUrl: string): Promise<{ w: number; h: number }> => {
+        const dimsCache = new Map<string, { w: number; h: number }>();
+        const measureImageDimensions = async (dataUrl: string, payloadKey?: string): Promise<{ w: number; h: number }> => {
+            if (payloadKey && dimsCache.has(payloadKey)) {
+                return dimsCache.get(payloadKey)!;
+            }
             const img = new Image();
             await new Promise<void>((resolve) => {
-                const timer = setTimeout(resolve, 1500);
+                const timer = setTimeout(resolve, 600);
                 img.onload = () => { clearTimeout(timer); resolve(); };
                 img.onerror = () => { clearTimeout(timer); resolve(); };
                 img.src = dataUrl;
             });
-            return { w: img.naturalWidth || 0, h: img.naturalHeight || 0 };
+            const res = { w: img.naturalWidth || 0, h: img.naturalHeight || 0 };
+            if (payloadKey) dimsCache.set(payloadKey, res);
+            return res;
         };
+
+        const uniqueImgMeasureTargets: { dataUrl: string; payload: string }[] = [];
+        const seenMeasurePayloads = new Set<string>();
+        for (const rep of imgMatches) {
+            if (!rep.dataUrl || /^data:image\/(?:x-)?(?:wmf|emf)\b/i.test(rep.dataUrl)) continue;
+            const cIdx = rep.dataUrl.indexOf(',');
+            const p = cIdx >= 0 ? rep.dataUrl.slice(cIdx + 1).trim() : '';
+            if (p && !seenMeasurePayloads.has(p)) {
+                seenMeasurePayloads.add(p);
+                uniqueImgMeasureTargets.push({ dataUrl: rep.dataUrl, payload: p });
+            }
+        }
+        for (let b = 0; b < uniqueImgMeasureTargets.length; b += 6) {
+            await Promise.all(uniqueImgMeasureTargets.slice(b, b + 6).map(it => measureImageDimensions(it.dataUrl, it.payload)));
+        }
 
         for (const rep of imgMatches) {
             if (!rep.dataUrl || typeof rep.dataUrl !== 'string' || rep.dataUrl.trim() === '') {
@@ -1179,7 +1200,7 @@ const ContentInput: React.FC<ContentInputProps> = ({
             const payload = commaIdx >= 0 ? rep.dataUrl.slice(commaIdx + 1).trim() : '';
 
             try {
-                const { w: originalWidth, h: originalHeight } = await measureImageDimensions(rep.dataUrl);
+                const { w: originalWidth, h: originalHeight } = await measureImageDimensions(rep.dataUrl, payload || undefined);
                 const disp = payload ? payloadToDisplaySize.get(payload) : undefined;
                 const effW = disp?.w || originalWidth;
                 const effH = disp?.h || originalHeight;
