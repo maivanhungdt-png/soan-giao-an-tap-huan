@@ -177,13 +177,13 @@ export const classifyProceduralCol1Action = (rawLine: string): 1 | 2 | 3 | 4 | n
     return null;
   }
 
-  const hasProceduralVerb = /(?:tiếp\s*nhận|nhận\s*nhiệm\s*vụ|lắng\s*nghe|đọc\s*(?:kĩ|kỹ|SGK|đề|mục|thông\s*tin)|thực\s*hiện\s*(?:cá\s*nhân|nhóm|cặp\s*đôi|nhiệm\s*vụ|HĐ|hoạt\s*động|yêu\s*cầu)|làm\s*việc\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|hoạt\s*động\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|thảo\s*luận|trao\s*đổi|suy\s*nghĩ|tìm\s*hiểu|nghiên\s*cứu|làm\s*bài(?:\s*tập)?\s*(?:vào\s*vở|cá\s*nhân|nhóm)|hoàn\s*thiện\s*nhiệm\s*vụ|quan\s*sát|hỗ\s*trợ|bao\s*quát|trình\s*bày|lên\s*bảng|báo\s*cáo|theo\s*dõi|đối\s*chiếu|nhận\s*xét|phản\s*biện|góp\s*ý|chốt|chuẩn\s*hóa|ghi\s*(?:bài|kiến\s*thức\s*vào\s*vở))/i.test(clean);
+  const hasProceduralVerb = /(?:tiếp\s*nhận|nhận\s*nhiệm\s*vụ|lắng\s*nghe|chú\s*ý\s*lắng\s*nghe|nắm\s*bắt|đọc\s*(?:kĩ|kỹ|SGK|đề|mục|thông\s*tin)|thực\s*hiện\s*(?:cá\s*nhân|nhóm|cặp\s*đôi|nhiệm\s*vụ|HĐ|hoạt\s*động|yêu\s*cầu)|tích\s*cực\s*(?:giải|làm|tham\s*gia|thảo\s*luận|suy\s*nghĩ|trả\s*lời|thực\s*hiện|nghiên\s*cứu)|giải\s*(?:các\s*)?bài(?:\s*tập)?|làm\s*việc\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|hoạt\s*động\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|thảo\s*luận|trao\s*đổi|thống\s*nhất\s*(?:ý\s*kiến|phương\s*án|cách\s*giải|kết\s*quả|câu\s*trả\s*lời)|suy\s*nghĩ|tìm\s*hiểu|nghiên\s*cứu|làm\s*bài(?:\s*tập)?\s*(?:vào\s*vở|cá\s*nhân|nhóm|cặp\s*đôi)?|vận\s*dụng\s*kiến\s*thức.*?(?:làm\s*bài|giải\s*bài|hoàn\s*thành)|tự\s*giác\s*(?:làm\s*bài|thực\s*hiện|nghiên\s*cứu)|chủ\s*động\s*(?:làm|thảo\s*luận|giải|tìm)|viết\s*(?:câu\s*trả\s*lời|lời\s*giải|bài\s*làm)?\s*vào\s*(?:vở|phiếu|bảng\s*nhóm)|hoàn\s*thiện\s*(?:nhiệm\s*vụ|bài\s*làm|phiếu\s*học\s*tập|bài\s*vào\s*vở)|quan\s*sát|hỗ\s*trợ|bao\s*quát|trình\s*bày|lên\s*bảng|báo\s*cáo|chia\s*sẻ\s*(?:kết\s*quả|bài\s*làm|ý\s*kiến)|theo\s*dõi|đối\s*chiếu|nhận\s*xét|bổ\s*sung|phản\s*biện|góp\s*ý|chữa\s*bài|chốt|tổng\s*kết|chuẩn\s*hóa|ghi\s*nhớ|nắm\s*vững|khắc\s*sâu|tiếp\s*thu|lĩnh\s*hội|rút\s*ra\s*bài\s*học|ghi\s*(?:chép|bài|kiến\s*thức(?:\s*vào\s*vở)?))/i.test(clean);
 
   if (!hasProceduralVerb && /hoàn\s*thành\s*(?:các\s*)?bài\s*tập|bài\s*làm\s*hoàn\s*chỉnh|đáp\s*án\s*(?:và\s*)?lời\s*giải/i.test(clean)) {
     return null;
   }
 
-  const startsWithActor = /^(?:GV|Giáo\s*viên|HS|Học\s*sinh|Cả\s*lớp|Các\s*nhóm|Nhóm\s*(?:HS)?|Đại\s*diện(?:\s*(?:HS|nhóm))?|Từng\s*HS)\b/i.test(clean);
+  const startsWithActor = /^(?:GV|Giáo\s*viên|HS|Học\s*sinh|Cả\s*lớp|Các\s*em|Các\s*nhóm|Các\s*thành\s*viên(?:\s*(?:trong\s*)?nhóm)?|Thành\s*viên(?:\s*(?:trong\s*)?nhóm)?|Từng\s*thành\s*viên|Nhóm(?:\s*(?:HS|học\s*sinh|\d+))?|Đại\s*diện(?:\s*(?:các\s*)?(?:HS|nhóm|học\s*sinh))?|Từng\s*HS|Mỗi\s*(?:HS|học\s*sinh|nhóm|thành\s*viên)|Một\s*số\s*(?:HS|học\s*sinh)|[1-9]\s*[-–]\s*[1-9]\s*(?:HS|học\s*sinh|em)|Các\s*bạn(?:\s*khác)?|(?:HS|Học\s*sinh|Những\s*HS)\s*khác)\b/i.test(clean);
   if (!startsWithActor) return null;
 
   const colonIdx = clean.indexOf(':');
@@ -191,23 +191,23 @@ export const classifyProceduralCol1Action = (rawLine: string): 1 | 2 | 3 | 4 | n
     const afterColon = clean.slice(colonIdx + 1).trim();
     const beforeColon = clean.slice(0, colonIdx).trim();
     if (/^(?:Đại\s*diện|Nhóm|HS|Học\s*sinh)/i.test(beforeColon) &&
-        !/(?:tiếp\s*nhận|nhận\s*nhiệm\s*vụ|thực\s*hiện|thảo\s*luận|làm\s*việc|trình\s*bày\s*bảng|theo\s*dõi|nhận\s*xét)/i.test(afterColon)) {
+        !/(?:tiếp\s*nhận|nhận\s*nhiệm\s*vụ|thực\s*hiện|thảo\s*luận|làm\s*việc|trình\s*bày\s*bảng|theo\s*dõi|nhận\s*xét|ghi\s*nhớ)/i.test(afterColon)) {
       return null;
     }
   }
 
-  if (/(?:tiếp\s*nhận\s*nhiệm\s*vụ|nhận\s*nhiệm\s*vụ|lắng\s*nghe\s*(?:GV\s*)?(?:giao|hướng\s*dẫn|phổ\s*biến)|đọc\s*(?:kĩ\s*|kỹ\s*)?(?:yêu\s*cầu|đề\s*bài|nhiệm\s*vụ)|giao\s*nhiệm\s*vụ|chuyển\s*giao\s*nhiệm\s*vụ|phổ\s*biến\s*nhiệm\s*vụ)/i.test(clean)) {
+  if (/(?:tiếp\s*nhận\s*nhiệm\s*vụ|nhận\s*nhiệm\s*vụ|chú\s*ý\s*lắng\s*nghe|lắng\s*nghe\s*(?:GV\s*)?(?:giao|hướng\s*dẫn|phổ\s*biến)|đọc\s*(?:kĩ\s*|kỹ\s*)?(?:yêu\s*cầu|đề\s*bài|nhiệm\s*vụ)|giao\s*nhiệm\s*vụ|chuyển\s*giao\s*nhiệm\s*vụ|phổ\s*biến\s*nhiệm\s*vụ)/i.test(clean)) {
     return 1;
   }
-  if (/(?:thực\s*hiện\s*(?:cá\s*nhân|nhóm|cặp\s*đôi|nhiệm\s*vụ|HĐ\s*\d*|hoạt\s*động|yêu\s*cầu)|làm\s*việc\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|hoạt\s*động\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|thảo\s*luận(?:\s*(?:nhóm|cặp\s*đôi))?|trao\s*đổi(?:\s*(?:nhóm|cặp\s*đôi|bài))?|suy\s*nghĩ|tìm\s*hiểu|làm\s*bài(?:\s*tập)?\s*(?:vào\s*vở|cá\s*nhân|nhóm)|hoàn\s*thiện\s*nhiệm\s*vụ|nghiên\s*cứu\s*(?:SGK|tài\s*liệu)|đọc\s*(?:SGK|thông\s*tin|mục)|quan\s*sát[,\s]+(?:bao\s*quát|hỗ\s*trợ|nhắc\s*nhở))/i.test(clean)) {
+  if (/^(?:GV|Giáo\s*viên)\b.*?(?:nhận\s*xét|đánh\s*giá|chốt|tổng\s*kết|chuẩn\s*hóa|chữa\s*bài|kết\s*luận|khẳng\s*định)/i.test(clean) ||
+      /(?:ghi\s*nhớ|nắm\s*vững|khắc\s*sâu|tiếp\s*thu|lĩnh\s*hội|rút\s*ra\s*bài\s*học|lắng\s*nghe.*?(?:ghi\s*bài|sửa\s*bài|tiếp\s*thu|kết\s*luận)|ghi\s*(?:chép|bài|kiến\s*thức)\s*(?:vào\s*vở)?|sửa\s*bài\s*vào\s*vở|hoàn\s*thiện\s*bài\s*vào\s*vở)/i.test(clean)) {
+    return 4;
+  }
+  if (/(?:thực\s*hiện\s*(?:cá\s*nhân|nhóm|cặp\s*đôi|nhiệm\s*vụ|HĐ\s*\d*|hoạt\s*động|yêu\s*cầu)|tích\s*cực\s*(?:giải|làm|tham\s*gia|thảo\s*luận|suy\s*nghĩ|thực\s*hiện|nghiên\s*cứu)|(?<!phương\s*pháp\s*)giải\s*(?:các\s*)?bài(?:\s*tập)?(?:\s*theo\s*yêu\s*cầu)?|làm\s*việc\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|hoạt\s*động\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|thảo\s*luận|trao\s*đổi|thống\s*nhất\s*(?:ý\s*kiến|phương\s*án|cách\s*giải|kết\s*quả|câu\s*trả\s*lời)|suy\s*nghĩ|tìm\s*hiểu|làm\s*bài(?:\s*tập)?(?:\s*vào\s*vở|\s*cá\s*nhân|\s*nhóm|\s*theo\s*yêu\s*cầu)?|hoàn\s*thiện\s*(?:nhiệm\s*vụ|bài\s*làm|phiếu\s*học\s*tập)|nghiên\s*cứu\s*(?:SGK|tài\s*liệu)|đọc\s*(?:SGK|thông\s*tin|mục)|vận\s*dụng\s*kiến\s*thức.*?(?:làm\s*bài|giải\s*bài|hoàn\s*thành)|tự\s*giác\s*(?:làm\s*bài|thực\s*hiện)|chủ\s*động\s*(?:làm|thảo\s*luận|giải|tìm)|viết\s*(?:câu\s*trả\s*lời|lời\s*giải|bài\s*làm)?\s*vào\s*(?:vở|phiếu|bảng\s*nhóm)|quan\s*sát[,\s]+(?:bao\s*quát|hỗ\s*trợ|nhắc\s*nhở|hướng\s*dẫn))/i.test(clean)) {
     return 2;
   }
-  if (/(?:trình\s*bày(?:\s*(?:bảng|lên\s*bảng|kết\s*quả|trước\s*lớp|sản\s*phẩm))?|lên\s*bảng(?:\s*(?:chữa|làm|trình\s*bày|viết))?|báo\s*cáo(?:\s*(?:kết\s*quả|sản\s*phẩm|bài\s*làm))?|theo\s*dõi(?:\s*và\s*đối\s*chiếu|\s*bài\s*làm|,\s*nhận\s*xét)?|đối\s*chiếu\s*bài\s*làm|nhận\s*xét[,\s]+(?:bổ\s*sung|góp\s*ý|chữa\s*bài|phản\s*biện)|phản\s*biện|góp\s*ý\s*cho\s*bạn|(?:phát\s*biểu|trả\s*lời)\s*(?:câu\s*hỏi|ý\s*kiến|miệng)?\.?$)/i.test(clean)) {
+  if (/(?:trình\s*bày(?:\s*(?:bảng|lên\s*bảng|kết\s*quả|trước\s*lớp|sản\s*phẩm))?|lên\s*bảng(?:\s*(?:chữa|làm|trình\s*bày|viết))?|báo\s*cáo(?:\s*(?:kết\s*quả|sản\s*phẩm|bài\s*làm))?|chia\s*sẻ\s*(?:kết\s*quả|bài\s*làm|ý\s*kiến)|theo\s*dõi(?:\s*và\s*đối\s*chiếu|\s*bài\s*làm|,\s*nhận\s*xét)?|đối\s*chiếu\s*bài\s*làm|nhận\s*xét[,\s]+(?:bổ\s*sung|góp\s*ý|chữa\s*bài|phản\s*biện)|phản\s*biện|góp\s*ý\s*cho\s*bạn|đặt\s*câu\s*hỏi\s*(?:tranh\s*luận|phản\s*biện)|(?:phát\s*biểu|trả\s*lời)\s*(?:câu\s*hỏi|ý\s*kiến|miệng)?\.?$)/i.test(clean)) {
     return 3;
-  }
-  if (/^(?:GV|Giáo\s*viên)\b.*?(?:nhận\s*xét|đánh\s*giá|chốt|tổng\s*kết|chuẩn\s*hóa|chữa\s*bài)/i.test(clean) ||
-      /^(?:HS|Học\s*sinh|Cả\s*lớp)\b.*?(?:lắng\s*nghe.*?(?:ghi\s*bài|sửa\s*bài|tiếp\s*thu)|ghi\s*kiến\s*thức\s*vào\s*vở)/i.test(clean)) {
-    return 4;
   }
   if (/(?:bấm\s*chuông|giơ\s*tay|chia\s*nhóm|nhận\s*phiếu\s*học\s*tập|nộp\s*sản\s*phẩm|nộp\s*phiếu)/i.test(clean)) {
     return 2;
@@ -284,8 +284,8 @@ export const relocateAndSanitizeActivityCells = (
 
   if (keptCol2Lines.length === 0) {
     keptCol2Lines.push(
-      "- Học sinh hoàn thành các nhiệm vụ học tập theo yêu cầu của giáo viên.",
-      "- Lời giải, kết quả chi tiết các bài tập / hoạt động."
+      "- Bài làm, câu trả lời, sản phẩm học tập hoàn chỉnh.",
+      "- Lời giải, đáp án chi tiết các bài tập / hoạt động."
     );
   }
 
@@ -508,7 +508,7 @@ export const repairBrokenTableInBlock = (block: string): string => {
   };
 
   const finalCol1 = formatCell(safeCol1Items) || '* **Bước 1: Chuyển giao nhiệm vụ:** GV giao nhiệm vụ cho HS.<br>* **Bước 2: Thực hiện nhiệm vụ:** HS làm việc cá nhân/nhóm.<br>* **Bước 3: Báo cáo, thảo luận:** HS báo cáo kết quả.<br>* **Bước 4: Kết luận, nhận định:** GV chuẩn hóa kiến thức.';
-  const finalCol2 = formatCell(col2Items) || 'Học sinh hoàn thành câu trả lời, sản phẩm học tập hoặc bài tập theo yêu cầu của giáo viên.';
+  const finalCol2 = formatCell(col2Items) || '- Bài làm, câu trả lời, sản phẩm học tập hoàn chỉnh.<br>- Lời giải, đáp án chi tiết các bài tập / hoạt động.';
 
   const tableMarkdown = `| Tổ chức thực hiện | Sản phẩm |\n| :--- | :--- |\n| ${finalCol1} | ${finalCol2} |`;
 
@@ -664,17 +664,17 @@ export const convertActivityBlockToTable = (activityBlock: string): string => {
   if (sanPham.length === 0) {
     if (isLuyenTap) {
       sanPham = [
-        "- Học sinh hoàn thành các bài tập luyện tập theo yêu cầu của giáo viên.",
+        "- Bài làm hoàn chỉnh các bài tập luyện tập trong vở / phiếu học tập.",
         "- Đáp án và lời giải chi tiết, chuẩn xác của các bài tập trong SGK / phiếu bài tập."
       ];
     } else if (isVanDung) {
       sanPham = [
-        "- Học sinh hoàn thành bài toán thực tế / bài tập vận dụng được giao.",
-        "- Báo cáo kết quả giải quyết vấn đề hoặc sản phẩm sáng tạo của học sinh."
+        "- Bài giải hoàn chỉnh cho bài toán thực tế / bài tập vận dụng được giao.",
+        "- Sản phẩm học tập / phương án giải quyết vấn đề thực tiễn."
       ];
     } else {
       sanPham = [
-        "- Câu trả lời, sản phẩm học tập hoặc kết quả thực hiện nhiệm vụ của học sinh."
+        "- Câu trả lời, sản phẩm học tập hoặc kết quả kiến thức trọng tâm đạt được."
       ];
     }
   }

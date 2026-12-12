@@ -836,7 +836,7 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
             }
 
             if (!col1Text) {
-                col1Text = "- Học sinh hoàn thành các nhiệm vụ học tập theo yêu cầu của giáo viên.<br>- Lời giải, kết quả chi tiết các bài tập / hoạt động.";
+                col1Text = "- Bài làm, câu trả lời, sản phẩm học tập hoàn chỉnh.<br>- Lời giải, đáp án chi tiết các bài tập / hoạt động.";
             }
 
             col0Text = col0Text.replace(/^\\\*\s*/, "").replace(/^\\s+/, "");
