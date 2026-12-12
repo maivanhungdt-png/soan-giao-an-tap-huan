@@ -800,6 +800,7 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
       );
       
       const iterator = responseStream[Symbol.asyncIterator]();
+      let lastNonEmptyChunkAt = Date.now();
       while (true) {
         const nextStep = await withTimeout(
           iterator.next(),
@@ -809,11 +810,14 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
         if (nextStep.done) break;
         const chunk = nextStep.value;
         if (chunk?.text) {
+            lastNonEmptyChunkAt = Date.now();
             text += chunk.text;
             if (onProgress) {
                 let previewText = text.replace(/^[ \t]*-[ \t]+([a-zA-Z]+\.|[0-9]+\.|[a-zA-Z]+\))/gmi, '$1');
                 emitProgress(previewText);
             }
+        } else if (Date.now() - lastNonEmptyChunkAt > 45000) {
+            throw new Error(`Phản hồi streaming từ ${modelId} không có dữ liệu mới quá lâu (45s).`);
         }
       }
     } catch (streamErr) {

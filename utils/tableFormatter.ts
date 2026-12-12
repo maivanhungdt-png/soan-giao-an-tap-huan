@@ -134,7 +134,7 @@ export const formatCol2HeadingBold = (rawLine: string): string => {
     }
   }
 
-  const col2LabelMatch = s.match(/^([\s\-\+•\*]*)(?:\*{1,3})?(Định\s*nghĩa(?:\s*[^\n:]+)?|Định\s*l[íý](?:\s*[^\n:]+)?|Tính\s*chất(?:\s*[^\n:]+)?|Hệ\s*quả(?:\s*[^\n:]+)?|Khái\s*niệm(?:\s*[^\n:]+)?|Ví\s*dụ\s*\d*|Luyện\s*tập\s*[\d\*]*|Thực\s*hành\s*[\d\*]*|Vận\s*dụng\s*\d*|Thử\s*thách\s*(?:nhỏ)?|HĐ\s*\d+|Hoạt\s*động\s*\d+|Khám\s*phá|Bài\s*toán\s*mở\s*đầu|Tình\s*huống\s*mở\s*đầu|Mở\s*đầu|Bài\s*(?:tập\s*)?\d+(?:\.\d+)?|Câu\s*(?:hỏi\s*(?:phụ\s*)?)?\d+|Quy\s*tắc|Kết\s*luận|Hộp\s*kiến\s*thức|Khung\s*kiến\s*thức|Nhận\s*xét|Chú\s*ý|Tranh\s*luận|\?:|\?\d+|ĐS|Đ\/s|Đáp\s*số|Đáp\s*án|Lời\s*giải|Hướng\s*dẫn\s*giải|Dự\s*đoán)(?::|\*{1,3})?(?:[ \t]+(.*))?$/i);
+  const col2LabelMatch = s.match(/^([\s\-\+•\*]*)(?:\*{1,3})?(Định\s*nghĩa(?:[^\n:]*)?|Định\s*l[íý](?:[^\n:]*)?|Tính\s*chất(?:[^\n:]*)?|Hệ\s*quả(?:[^\n:]*)?|Khái\s*niệm(?:[^\n:]*)?|Ví\s*dụ\s*\d*|Luyện\s*tập\s*[\d\*]*|Thực\s*hành\s*[\d\*]*|Vận\s*dụng\s*\d*|Thử\s*thách\s*(?:nhỏ)?|HĐ\s*\d+|Hoạt\s*động\s*\d+|Khám\s*phá|Bài\s*toán\s*mở\s*đầu|Tình\s*huống\s*mở\s*đầu|Mở\s*đầu|Bài\s*(?:tập\s*)?\d+(?:\.\d+)?|Câu\s*(?:hỏi\s*(?:phụ\s*)?)?\d+|Quy\s*tắc|Kết\s*luận|Hộp\s*kiến\s*thức|Khung\s*kiến\s*thức|Nhận\s*xét|Chú\s*ý|Tranh\s*luận|\?:|\?\d+|ĐS|Đ\/s|Đáp\s*số|Đáp\s*án|Lời\s*giải|Hướng\s*dẫn\s*giải|Dự\s*đoán)(?::|\*{1,3})?(?:[ \t]+(.*))?$/i);
   if (col2LabelMatch) {
     const bullet = col2LabelMatch[1].includes('+') ? '+ ' : (col2LabelMatch[1].includes('-') ? '- ' : '');
     const rawLabel = col2LabelMatch[2].replace(/\*/g, '').trim();
