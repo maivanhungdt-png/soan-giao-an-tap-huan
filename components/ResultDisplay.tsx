@@ -1167,8 +1167,8 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
           continue;
         }
 
-        // Horizontal Rule
-        if (trimmed === '---' || trimmed === '***' || trimmed === '___') {
+        // Horizontal Rule or empty stray bullet lines (-, +, •, *)
+        if (trimmed === '---' || trimmed === '***' || trimmed === '___' || trimmed === '-' || trimmed === '+' || trimmed === '•' || trimmed === '*') {
           continue;
         }
 
@@ -1190,10 +1190,18 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
           continue;
         }
 
-        // Check for sub-items: "1. Ôn tập kiến thức:", "2. Bài tập về nhà:", "3. Chuẩn bị bài mới:"
-        if (/^(?:\d+\.|\d+\))\s*(?:Ôn\s*tập\s*kiến\s*thức|Bài\s*tập\s*về\s*nhà|Chuẩn\s*bị\s*bài\s*mới)/i.test(trimmed)) {
+        // Check for sub-items: "1. Ôn tập kiến thức:", "- Ôn tập kiến thức:", "- Bài tập về nhà:", "- Chuẩn bị bài mới:"
+        const hwSubMatch = trimmed.match(/^((?:[\+\-\*•]\s*|\d+[\.\)]\s*))?(?:\*\*)?((?:Ôn\s*tập\s*kiến\s*thức|Bài\s*tập\s*về\s*nhà|Chuẩn\s*bị\s*bài\s*mới)\s*:?)(?:\*\*)?(?:[ \t]+(.*))?$/i);
+        if (hwSubMatch) {
+          const prefix = hwSubMatch[1] ? (/^\d/.test(hwSubMatch[1].trim()) ? `${hwSubMatch[1].trim()} ` : '- ') : '- ';
+          const cleanLbl = hwSubMatch[2].replace(/\*/g, '').replace(/:+$/, '').trim();
+          let rest = (hwSubMatch[3] || '').replace(/^[:\*\s]+/, '').trim();
+          if (rest.endsWith('**') && !rest.slice(0, -2).includes('**')) {
+            rest = rest.slice(0, -2).trim();
+          }
+          const formattedHw = rest ? `${prefix}**${cleanLbl}:** ${rest}` : `${prefix}**${cleanLbl}:**`;
           children.push(new Paragraph({
-            children: parseTextWithFormatting(`**${trimmed.replace(/^\*\*/, '').replace(/\*\*$/, '')}**`),
+            children: parseTextWithFormatting(formattedHw),
             spacing: PARAGRAPH_SPACING,
             indent: { firstLine: FIRST_LINE_INDENT },
             alignment: AlignmentType.JUSTIFIED
