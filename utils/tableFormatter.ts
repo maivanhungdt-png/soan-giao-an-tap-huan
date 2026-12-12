@@ -24,17 +24,32 @@ export const isSectionIIIHeader = (line: string): boolean => {
 // Helper: Split glued Bước 1..4 steps inside a string/cell onto separate <br> lines
 export const splitMergedStepsInCell = (cellText: string): string => {
   if (!cellText) return '';
-  let s = cellText;
-  s = s.replace(/\*{2,}\s*(?=\*?Bước\s*[1-4]\b)/gi, '<br>');
-  s = s.replace(/([^\n>])\s*(?:[\*\-\+•]+)?\s*(Bước\s*[1-4]\s*:)/gi, (match, prevChar, stepLabel, offset, fullStr) => {
-    const before = fullStr.slice(Math.max(0, offset - 10), offset + 1);
-    if (/(?:<br\s*\/?>|\n|^[\s\*\-\+•]*)$/i.test(before)) return match;
-    if (prevChar === '*' || prevChar === '-' || prevChar === '+' || prevChar === '•') {
-      return `${prevChar === '*' ? '' : prevChar}<br>${stepLabel}`;
+  const rawSegments = cellText.replace(/<br\s*\/?>/gi, '\n').split(/\r?\n/);
+  const outSegments: string[] = [];
+
+  for (const rawSeg of rawSegments) {
+    const trimmed = rawSeg.trim();
+    if (!trimmed || /^[\*\-\+•\s_]+$/.test(trimmed)) continue;
+
+    let s = trimmed.replace(/(Bước\s*[1-4]\s*:)/gi, (match, stepLabel, offset, fullStr) => {
+      const prefix = fullStr.slice(0, offset);
+      if (!/[^\s\*\-\+•_]/.test(prefix)) {
+        return match;
+      }
+      return `\n${stepLabel}`;
+    });
+
+    s = s.replace(/[\*\-\+•\s_]+\n(?=Bước\s*[1-4]\s*:)/gi, '\n');
+
+    for (const part of s.split(/\r?\n/)) {
+      const p = part.trim();
+      if (p && !/^[\*\-\+•\s_]+$/.test(p)) {
+        outSegments.push(p);
+      }
     }
-    return `${prevChar}<br>${stepLabel}`;
-  });
-  return s.replace(/(?:<br\s*\/?>\s*){2,}/gi, '<br>').replace(/^(?:<br\s*\/?>|\s)+/, '').trim();
+  }
+
+  return outSegments.join('<br>');
 };
 
 // Helper: Normalize any Bước 1..4 line to strictly ONE literal '*' followed by a BOLD step label:
@@ -54,6 +69,69 @@ export const normalizeStepFormatting = (rawLine: string): string => {
 
 const isStepLine = (line: string): boolean => {
   return /^[\s\*\-\+•_]*Bước\s*[1-4]\s*:/i.test(line.trim());
+};
+
+/**
+ * Nhận diện các dòng mô tả hành động tổ chức của GV / HS (nhận nhiệm vụ, thảo luận, trình bày bảng,
+ * theo dõi, đối chiếu, nhận xét...) để giữ/kéo đúng về Cột 1 (Tổ chức thực hiện), không để rơi sang Cột 2 (Sản phẩm).
+ */
+export const classifyProceduralCol1Action = (rawLine: string): 1 | 2 | 3 | 4 | null => {
+  const clean = rawLine
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^[\s\*\-\+•_]+/, '')
+    .replace(/[\*\s_]+$/, '')
+    .trim();
+  if (!clean) return null;
+
+  if (/^(?:Bài\s*làm|Đáp\s*án|Đáp\s*số|ĐS\b|Lời\s*giải|Hướng\s*dẫn\s*giải|Sản\s*phẩm|Kết\s*quả|Câu\s*trả\s*lời|Nội\s*dung\s*kiến\s*thức|Kiến\s*thức\s*trọng\s*tâm|Hộp\s*kiến\s*thức|Khung\s*kiến\s*thức|Quy\s*tắc|Kết\s*luận:|Nhận\s*xét:|Chú\s*ý:|Ví\s*dụ|Luyện\s*tập|Vận\s*dụng|Bài\s*(?:tập\s*)?\d)/i.test(clean)) {
+    return null;
+  }
+  if (/hoàn\s*thành\s*(?:các\s*)?bài\s*tập|bài\s*làm\s*hoàn\s*chỉnh|đáp\s*án\s*(?:và\s*)?lời\s*giải/i.test(clean)) {
+    return null;
+  }
+
+  const startsWithActor = /^(?:GV|Giáo\s*viên|HS|Học\s*sinh|Cả\s*lớp|Các\s*nhóm|Nhóm\s*(?:HS)?|Đại\s*diện(?:\s*(?:HS|nhóm))?|Từng\s*HS)\b/i.test(clean);
+  if (!startsWithActor) return null;
+
+  if (/(?:tiếp\s*nhận\s*nhiệm\s*vụ|nhận\s*nhiệm\s*vụ|lắng\s*nghe\s*(?:GV\s*)?(?:giao|hướng\s*dẫn|phổ\s*biến)|đọc\s*(?:kĩ\s*|kỹ\s*)?(?:yêu\s*cầu|đề\s*bài|nhiệm\s*vụ)|giao\s*nhiệm\s*vụ|chuyển\s*giao\s*nhiệm\s*vụ|phổ\s*biến\s*nhiệm\s*vụ)/i.test(clean)) {
+    return 1;
+  }
+  if (/(?:thực\s*hiện\s*nhiệm\s*vụ|làm\s*việc\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|hoạt\s*động\s*(?:cá\s*nhân|nhóm|cặp\s*đôi)|thảo\s*luận\s*(?:nhóm|cặp\s*đôi)?|trao\s*đổi\s*(?:nhóm|cặp\s*đôi|bài)|suy\s*nghĩ|làm\s*bài(?:\s*tập)?\s*(?:vào\s*vở|cá\s*nhân|nhóm)|hoàn\s*thiện\s*nhiệm\s*vụ|nghiên\s*cứu\s*SGK|quan\s*sát[,\s]+(?:bao\s*quát|hỗ\s*trợ|nhắc\s*nhở))/i.test(clean)) {
+    return 2;
+  }
+  if (/(?:trình\s*bày(?:\s*(?:bảng|lên\s*bảng|kết\s*quả|trước\s*lớp|sản\s*phẩm))?|lên\s*bảng(?:\s*(?:chữa|làm|trình\s*bày|viết))?|báo\s*cáo(?:\s*(?:kết\s*quả|sản\s*phẩm|bài\s*làm))?|theo\s*dõi(?:\s*và\s*đối\s*chiếu|\s*bài\s*làm|,\s*nhận\s*xét)?|đối\s*chiếu\s*bài\s*làm|nhận\s*xét[,\s]+(?:bổ\s*sung|góp\s*ý|chữa\s*bài|phản\s*biện)|phản\s*biện|góp\s*ý\s*cho\s*bạn)/i.test(clean)) {
+    return 3;
+  }
+  if (/^(?:GV|Giáo\s*viên)\b.*?(?:nhận\s*xét|đánh\s*giá|chốt|tổng\s*kết|chuẩn\s*hóa|chữa\s*bài)/i.test(clean) ||
+      /^(?:HS|Học\s*sinh|Cả\s*lớp)\b.*?(?:lắng\s*nghe.*?(?:ghi\s*bài|sửa\s*bài|tiếp\s*thu)|ghi\s*kiến\s*thức\s*vào\s*vở)/i.test(clean)) {
+    return 4;
+  }
+  if (/(?:bấm\s*chuông|giơ\s*tay|chia\s*nhóm|nhận\s*phiếu\s*học\s*tập|nộp\s*sản\s*phẩm|nộp\s*phiếu)/i.test(clean)) {
+    return 2;
+  }
+  return null;
+};
+
+const insertProceduralActionIntoCol1 = (col1: string[], actionLine: string, stepNum: 1 | 2 | 3 | 4) => {
+  const normalizedBullet = actionLine.trim().startsWith('-') || actionLine.trim().startsWith('+')
+    ? actionLine.trim()
+    : `- ${actionLine.trim().replace(/^[\*\-\+•\s]+/, '')}`;
+  const coreNorm = normalizedBullet.toLowerCase().replace(/^[\-\+•\*\s]+/, '').replace(/[.\s]+$/, '');
+
+  const stepIdx = col1.findIndex(item => new RegExp(`Bước\\s*${stepNum}\\b`, 'i').test(item));
+  if (stepIdx !== -1) {
+    if (col1[stepIdx].toLowerCase().includes(coreNorm)) return;
+    let insertAt = stepIdx + 1;
+    while (insertAt < col1.length && !/Bước\s*[1-4]\b/i.test(col1[insertAt])) {
+      if (col1[insertAt].toLowerCase().includes(coreNorm)) return;
+      insertAt++;
+    }
+    col1.splice(insertAt, 0, normalizedBullet);
+  } else {
+    if (!col1.some(item => item.toLowerCase().includes(coreNorm))) {
+      col1.push(normalizedBullet);
+    }
+  }
 };
 
 // Helper to check if a line is an Activity header
@@ -174,11 +252,16 @@ export const repairBrokenTableInBlock = (block: string): string => {
             if (isStepLine(rp)) {
               movingToCol1 = true;
               col1Items.push(normalizeStepFormatting(rp));
-            } else if (movingToCol1 && /^(?:GV|Giáo\s*viên|HS|Học\s*sinh|\*?Tích\s*hợp)/i.test(rp.replace(/^[\*\-\+•\s]+/, ''))) {
-              col1Items.push(rp);
             } else {
-              movingToCol1 = false;
-              col2Items.push(rp);
+              const actionStep = classifyProceduralCol1Action(rp);
+              if (actionStep !== null) {
+                insertProceduralActionIntoCol1(col1Items, rp, actionStep);
+              } else if (movingToCol1 && /^(?:GV|Giáo\s*viên|HS|Học\s*sinh|\*?Tích\s*hợp)/i.test(rp.replace(/^[\*\-\+•\s]+/, ''))) {
+                col1Items.push(rp);
+              } else {
+                movingToCol1 = false;
+                col2Items.push(rp);
+              }
             }
           }
         }
@@ -234,6 +317,19 @@ export const repairBrokenTableInBlock = (block: string): string => {
   if (looseExtractedCol1.length > 0) {
     col2Items.unshift(...looseExtractedCol1);
   }
+
+  // Kéo mọi hành động tổ chức HS/GV (tiếp nhận, thảo luận, trình bày bảng, đối chiếu...) sót lại ở Cột 2 về Cột 1
+  const sweptCol2: string[] = [];
+  for (const item of col2Items) {
+    const actionStep = classifyProceduralCol1Action(item);
+    if (actionStep !== null) {
+      insertProceduralActionIntoCol1(safeCol1Items, item, actionStep);
+    } else {
+      sweptCol2.push(item);
+    }
+  }
+  col2Items.length = 0;
+  col2Items.push(...sweptCol2);
 
   // If nothing collected in table, return original
   if (safeCol1Items.length === 0 && col2Items.length === 0) {
@@ -391,7 +487,19 @@ export const convertActivityBlockToTable = (activityBlock: string): string => {
     }
   }
 
-  // If sanPham is empty, generate appropriate content based on type
+    // If sanPham is empty, generate appropriate content based on type
+  // Kéo mọi hành động tổ chức HS/GV sót ở sanPham về toChuc
+  const filteredSanPham: string[] = [];
+  for (const spItem of sanPham) {
+    const actionStep = classifyProceduralCol1Action(spItem);
+    if (actionStep !== null) {
+      insertProceduralActionIntoCol1(toChuc, spItem, actionStep);
+    } else {
+      filteredSanPham.push(spItem);
+    }
+  }
+  sanPham = filteredSanPham;
+
   if (sanPham.length === 0) {
     if (isLuyenTap) {
       sanPham = [
