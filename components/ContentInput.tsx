@@ -250,10 +250,6 @@ const ContentInput: React.FC<ContentInputProps> = ({
   integrateAI,
   mode = 'full'
 }) => {
-  if (mode === 'extrasOnly' && !integrateNLS && !integrateATM && !integrateAI) {
-      return null;
-  }
-
   const lessonInputRef = useRef<HTMLInputElement>(null);
   const distInputRef = useRef<HTMLInputElement>(null);
   
@@ -271,6 +267,10 @@ const ContentInput: React.FC<ContentInputProps> = ({
 
   const [previewContent, setPreviewContent] = useState<{ title: string; text: string } | null>(null);
   const [pasteModal, setPasteModal] = useState<{ isOpen: boolean; type: 'lesson' | 'dist'; text: string } | null>(null);
+
+  if (mode === 'extrasOnly' && !integrateNLS && !integrateATM && !integrateAI) {
+      return null;
+  }
   
   // Chuyển đổi mã HTML (từ Mammoth hoặc tệp xuất vnEdu/SMAS) thành bảng dạng Text phân tách bằng |
   const htmlToStructuredText = (html: string): string => {

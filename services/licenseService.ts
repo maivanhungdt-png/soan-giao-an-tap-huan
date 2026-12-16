@@ -129,19 +129,22 @@ export const getTrialInfo = (deviceId: string): { isEligible: boolean; expiresAt
   const TRIAL_DURATION_MS = 24 * 60 * 60 * 1000; // 24 giờ
   const now = Date.now();
 
-  let firstLaunchStr = localStorage.getItem(STORAGE_TRIAL_START);
-  let firstLaunchTime: number;
-
-  if (!firstLaunchStr) {
-    firstLaunchTime = now;
-    localStorage.setItem(STORAGE_TRIAL_START, firstLaunchTime.toString());
-  } else {
-    firstLaunchTime = parseInt(firstLaunchStr, 10);
-    if (isNaN(firstLaunchTime) || firstLaunchTime > now + 60000) {
-      // Bị thay đổi đồng hồ hệ thống bất thường -> đặt lại
+  let firstLaunchTime: number = now;
+  try {
+    const firstLaunchStr = localStorage.getItem(STORAGE_TRIAL_START);
+    if (!firstLaunchStr) {
       firstLaunchTime = now;
       localStorage.setItem(STORAGE_TRIAL_START, firstLaunchTime.toString());
+    } else {
+      firstLaunchTime = parseInt(firstLaunchStr, 10);
+      if (isNaN(firstLaunchTime) || firstLaunchTime > now + 60000) {
+        // Bị thay đổi đồng hồ hệ thống bất thường -> đặt lại
+        firstLaunchTime = now;
+        localStorage.setItem(STORAGE_TRIAL_START, firstLaunchTime.toString());
+      }
     }
+  } catch {
+    firstLaunchTime = now;
   }
 
   const expiresAtTime = firstLaunchTime + TRIAL_DURATION_MS;

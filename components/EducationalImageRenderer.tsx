@@ -30,20 +30,6 @@ export const EducationalImageRenderer: React.FC<EducationalImageRendererProps> =
                     /CONG_THUC|MATH/i.test(alt || '') || 
                     /CONG_THUC|MATH/i.test(src || '');
 
-  if (isFormula) {
-    const rawLatex = cachedForFormula?.latex?.trim() || "";
-    if (rawLatex) {
-      try {
-        const cleanLatex = rawLatex.replace(/^\$+|\$+$/g, '').trim();
-        const html = katex.renderToString(cleanLatex, { displayMode: false, throwOnError: false });
-        return <span dangerouslySetInnerHTML={{ __html: html }} className="inline-block my-1 px-1 font-serif text-slate-900" />;
-      } catch {
-        return <span className="font-mono text-sm inline-block my-1 text-slate-900">{rawLatex}</span>;
-      }
-    }
-    return null;
-  }
-
   // Helper to resolve src to actual dataUrl
   const resolveSource = (inputSrc: string): string => {
     if (inputSrc && (inputSrc.startsWith('data:image/') || inputSrc.startsWith('blob:') || inputSrc.startsWith('http://') || inputSrc.startsWith('https://'))) {
@@ -58,15 +44,30 @@ export const EducationalImageRenderer: React.FC<EducationalImageRendererProps> =
     return inputSrc || '';
   };
 
-  const [currentSrc, setCurrentSrc] = useState<string>(() => resolveSource(src));
+  const [currentSrc, setCurrentSrc] = useState<string>(() => (isFormula ? '' : resolveSource(src)));
   const [isZoomOpen, setIsZoomOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (isFormula) return;
     const resolved = resolveSource(src);
     setCurrentSrc(resolved);
-  }, [src, id, num, alt]);
+  }, [src, id, num, alt, isFormula]);
+
+  if (isFormula) {
+    const rawLatex = cachedForFormula?.latex?.trim() || "";
+    if (rawLatex) {
+      try {
+        const cleanLatex = rawLatex.replace(/^\$+|\$+$/g, '').trim();
+        const html = katex.renderToString(cleanLatex, { displayMode: false, throwOnError: false });
+        return <span dangerouslySetInnerHTML={{ __html: html }} className="inline-block my-1 px-1 font-serif text-slate-900" />;
+      } catch {
+        return <span className="font-mono text-sm inline-block my-1 text-slate-900">{rawLatex}</span>;
+      }
+    }
+    return null;
+  }
 
   // Handle image load error fallback
   const handleImageError = () => {

@@ -1450,22 +1450,6 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     FileSaver.saveAs(blob, 'Giao_an_NLS.txt');
   };
 
-  if (loading) {
-    return (
-      <div className="bg-white p-12 sm:p-16 rounded-2xl shadow-sm border border-slate-200 flex flex-col items-center justify-center min-h-[360px]">
-        <div className="relative">
-             <div className="w-16 h-16 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center">
-                <div className="animate-spin rounded-full h-8 w-8 border-3 border-blue-900 border-t-transparent"></div>
-             </div>
-        </div>
-        <h3 className="text-lg font-bold text-slate-800 mt-6">Đang phân tích và xử lý Kế hoạch bài dạy</h3>
-        <p className="text-slate-500 text-xs sm:text-sm mt-1.5 text-center max-w-sm">
-          Hệ thống đang tích hợp chuẩn hóa mục tiêu, tiến trình dạy học và bảo toàn cấu trúc tài liệu...
-        </p>
-      </div>
-    );
-  }
-
   const getPreviewHtml = (text: string) => {
     if (!text) return "";
 
@@ -1539,23 +1523,23 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     return getPreviewHtml(safeResult);
   }, [safeResult, loading, showPreview]);
 
-  if (loading && !safeResult) {
+  if (loading) {
     return (
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-8 sm:p-12 text-center flex flex-col items-center justify-center space-y-4 animate-fade-in-up">
-        <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shadow-inner">
-          <Sparkles size={28} className="animate-spin text-blue-600" />
+      <div className="bg-white p-12 sm:p-16 rounded-2xl shadow-sm border border-slate-200 flex flex-col items-center justify-center min-h-[360px]">
+        <div className="relative">
+             <div className="w-16 h-16 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center">
+                <div className="animate-spin rounded-full h-8 w-8 border-3 border-blue-900 border-t-transparent"></div>
+             </div>
         </div>
-        <div>
-          <h3 className="text-base sm:text-lg font-bold text-slate-900">
-            Đang phân tích và xử lý Kế hoạch bài dạy...
-          </h3>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-md mx-auto">
-            Hệ thống đang kết nối với Google Gemini 2.5 Flash để tích hợp chuẩn hóa mục tiêu, tiến trình dạy học theo chuẩn GDPT 2018...
+        <h3 className="text-lg font-bold text-slate-800 mt-6">Đang phân tích và xử lý Kế hoạch bài dạy</h3>
+        <p className="text-slate-500 text-xs sm:text-sm mt-1.5 text-center max-w-sm">
+          Hệ thống đang tích hợp chuẩn hóa mục tiêu, tiến trình dạy học và bảo toàn cấu trúc tài liệu...
+        </p>
+        {safeResult && safeResult.length > 0 && (
+          <p className="text-blue-700 text-xs font-medium mt-3">
+            Đã tiếp nhận {safeResult.length.toLocaleString('vi-VN')} ký tự từ AI...
           </p>
-        </div>
-        <div className="w-full max-w-xs bg-slate-100 h-1.5 rounded-full overflow-hidden">
-          <div className="bg-blue-600 h-full w-2/3 animate-pulse rounded-full"></div>
-        </div>
+        )}
       </div>
     );
   }
