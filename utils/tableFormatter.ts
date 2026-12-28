@@ -1263,17 +1263,22 @@ export const ensureRequiredIntegrationsInSectionIII = (
   }
 
   const stepLineIndices: number[] = [];
+  const tochucHeaderIndices: number[] = [];
   for (let i = 0; i < sec3Lines.length; i++) {
-    if (/^\s*\*?\s*\*?\*?\s*Bước\s*[1-2]\s*:/i.test(sec3Lines[i].trim())) {
+    const tr = sec3Lines[i].trim();
+    if (/^\s*\*?\s*\*?\*?\s*Bước\s*[1-2]\s*:/i.test(tr)) {
       stepLineIndices.push(i);
+    } else if (/^(?:\*\*)?d\)\s*Tổ\s*chức\s*thực\s*hiện:?/i.test(tr)) {
+      tochucHeaderIndices.push(i);
     }
   }
-  if (stepLineIndices.length > 0) {
+  const noTableTargets = stepLineIndices.length > 0 ? stepLineIndices : tochucHeaderIndices;
+  if (noTableTargets.length > 0) {
     const insertions = new Map<number, string[]>();
     missingLines.forEach((item, idx) => {
       const pos = item.preferLast
-        ? stepLineIndices[stepLineIndices.length - 1]
-        : stepLineIndices[idx % stepLineIndices.length];
+        ? noTableTargets[noTableTargets.length - 1]
+        : noTableTargets[idx % noTableTargets.length];
       const arr = insertions.get(pos) || [];
       arr.push(item.text);
       insertions.set(pos, arr);
@@ -1287,4 +1292,161 @@ export const ensureRequiredIntegrationsInSectionIII = (
   }
 
   return text;
+};
+
+const splitMarkdownCellsRespectingMath = (line: string): string[] => {
+  const cells: string[] = [];
+  let cur = '';
+  let inMath = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '$') inMath = !inMath;
+    if (ch === '|' && !inMath) {
+      cells.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  const trimmed = line.trim();
+  if (trimmed.startsWith('|') && cells.length > 0 && cells[0] === '') cells.shift();
+  if (trimmed.endsWith('|') && cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
+  return cells;
+};
+
+/**
+ * Chuyển đổi toàn bộ các bảng hoạt động 2 cột (| Tổ chức thực hiện | Sản phẩm |
+ * hoặc | Hoạt động của GV và HS | Kết quả hoạt động |) sang bố cục 1 luồng không chia cột (a, b, c, d),
+ * đồng thời giữ nguyên 100% các bảng số liệu, bảng GT|KL, biểu đồ tranh và bảng đánh giá.
+ */
+export const convertTwoColumnActivityTablesToNoTable = (text: string): string => {
+  if (!text) return text;
+  const lines = text.split(/\r?\n/);
+  const outLines: string[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+    if (!trimmed.startsWith('|') || !trimmed.endsWith('|')) {
+      outLines.push(lines[i]);
+      i++;
+      continue;
+    }
+
+    const blockLines: string[] = [];
+    while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+      blockLines.push(lines[i]);
+      i++;
+    }
+
+    const dataRows = blockLines
+      .filter(ln => !/^\|\s*:?-{2,}:?(?:\s*\|\s*:?-{2,}:?)*\s*\|?$/.test(ln.trim()))
+      .map(splitMarkdownCellsRespectingMath);
+
+    if (dataRows.length === 0) {
+      outLines.push(...blockLines);
+      continue;
+    }
+
+    const headerRow = dataRows[0];
+    const h0 = (headerRow[0] || '').replace(/\*+/g, '').trim();
+    const h1 = (headerRow[1] || '').replace(/\*+/g, '').trim();
+    const hasActivityHeader =
+      headerRow.length === 2 &&
+      /^(?:Hoạt\s*động\s*của\s*(?:GV|giáo\s*viên)|Tổ\s*chức\s*(?:thực\s*hiện|hoạt\s*động)|Hoạt\s*động\s*dạy\s*học)/i.test(h0) &&
+      /^(?:Kết\s*quả|Sản\s*phẩm|Nội\s*dung\s*và\s*sản\s*phẩm)/i.test(h1);
+    const hasStepsInRows =
+      headerRow.length === 2 &&
+      dataRows.some(r => /\bBước\s*[1-4]\s*:/i.test(r[0] || '') || /\bBước\s*[1-4]\s*:/i.test(r[1] || ''));
+
+    if (!hasActivityHeader && !hasStepsInRows) {
+      outLines.push(...blockLines);
+      continue;
+    }
+
+    const contentRows = hasActivityHeader ? dataRows.slice(1) : dataRows;
+    const rawCol1Parts: string[] = [];
+    const rawCol2Parts: string[] = [];
+
+    for (const cells of contentRows) {
+      if (cells.length === 0) continue;
+      const c1 = (cells[0] || '').trim();
+      const c2 = cells.slice(1).join(' | ').trim();
+      if (c1) rawCol1Parts.push(c1);
+      if (c2) rawCol2Parts.push(c2);
+    }
+
+    const { col1Text, col2Text } = relocateAndSanitizeActivityCells(
+      rawCol1Parts.join('<br>'),
+      rawCol2Parts.join('<br>')
+    );
+
+    const toChucLines = col1Text
+      .split(/<br\s*\/?>/gi)
+      .map(s => s.trim())
+      .filter(Boolean);
+    const sanPhamLines = col2Text
+      .split(/<br\s*\/?>/gi)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    while (outLines.length > 0 && outLines[outLines.length - 1].trim() === '') {
+      outLines.pop();
+    }
+    if (
+      outLines.length > 0 &&
+      /^(?:\*\*|\*|_)?(?:c|d)\s*[\)\.:\-]\s*(?:Tổ\s*chức\s*thực\s*hiện|Tiến\s*trình(?:\s*hoạt\s*động)?)\s*:?(?:\*\*)?$/i.test(outLines[outLines.length - 1].trim())
+    ) {
+      outLines.pop();
+      while (outLines.length > 0 && outLines[outLines.length - 1].trim() === '') {
+        outLines.pop();
+      }
+    }
+
+    let existingCIdx = -1;
+    for (let k = outLines.length - 1; k >= 0; k--) {
+      const lt = outLines[k].trim();
+      if (/^(?:\*\*|\*|_)?c\s*[\)\.:\-]\s*(?:Sản\s*phẩm|Kết\s*quả)\b/i.test(lt)) {
+        existingCIdx = k;
+        break;
+      }
+      if (isActivityHeader(lt) || isSectionIIIHeader(lt) || /^(?:\*\*|\*|_)?[ab]\s*[\)\.:\-]\s*(?:Mục\s*tiêu|Nội\s*dung)/i.test(lt)) {
+        break;
+      }
+    }
+
+    if (existingCIdx !== -1) {
+      const existingCLine = outLines[existingCIdx].trim();
+      const inlineAfterC = existingCLine
+        .replace(/^(?:\*\*|\*|_)?c\s*[\)\.:\-]\s*(?:Sản\s*phẩm|Kết\s*quả)\s*:?(?:\*\*)?\s*/i, '')
+        .trim();
+      const afterCLines = outLines.slice(existingCIdx + 1).map(l => l.trim()).filter(Boolean);
+      const isGenericSp =
+        sanPhamLines.length === 1 &&
+        /(?:Bài\s*làm,\s*câu\s*trả\s*lời,\s*sản\s*phẩm\s*học\s*tập|Học\s*sinh\s*hoàn\s*thành\s*các\s*nhiệm\s*vụ)/i.test(sanPhamLines[0]);
+
+      if (!inlineAfterC && afterCLines.length === 0) {
+        outLines[existingCIdx] = '**c) Sản phẩm:**';
+        outLines.push(...sanPhamLines);
+      } else if (!isGenericSp) {
+        const existingBody = [inlineAfterC, ...afterCLines].join('\n');
+        const newLines = sanPhamLines.filter(sp => !existingBody.includes(sp));
+        if (newLines.length > 0) {
+          outLines.push(...newLines);
+        }
+      }
+    } else {
+      outLines.push('');
+      outLines.push('**c) Sản phẩm:**');
+      outLines.push(...sanPhamLines);
+    }
+
+    outLines.push('');
+    outLines.push('**d) Tổ chức thực hiện:**');
+    outLines.push(...toChucLines);
+    outLines.push('');
+  }
+
+  return outLines.join('\n').replace(/\n{3,}/g, '\n\n');
 };

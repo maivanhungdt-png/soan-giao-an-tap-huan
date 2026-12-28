@@ -129,7 +129,20 @@ const App: React.FC = () => {
   const [integrateGDQPAN, setIntegrateGDQPAN] = useState(false);
   const [integrateSTEM, setIntegrateSTEM] = useState(false);
   const [stemType, setStemType] = useState<'integrate' | 'topic'>('integrate');
-  const [layoutFormat, setLayoutFormat] = useState<'table' | 'no_table'>('table');
+  const [layoutFormat, setLayoutFormat] = useState<'table' | 'no_table'>(() => {
+    try {
+      const saved = localStorage.getItem('user_lesson_layout_format');
+      return saved === 'no_table' ? 'no_table' : 'table';
+    } catch {
+      return 'table';
+    }
+  });
+  const handleChangeLayoutFormat = (next: 'table' | 'no_table') => {
+    setLayoutFormat(next);
+    try {
+      localStorage.setItem('user_lesson_layout_format', next);
+    } catch {}
+  };
   const [selectedDisabilities, setSelectedDisabilities] = useState<string[]>(['Khuyết tật chung']);
   const [isEnglish, setIsEnglish] = useState(false);
   
@@ -574,38 +587,6 @@ const App: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Format Layout Selector (Kẻ bảng 2 cột vs Không kẻ bảng) */}
-                    <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-700 flex items-center">
-                        <span className="w-1.5 h-1.5 rounded-full bg-blue-900 mr-2"></span>
-                        Hình thức trình bày tiến trình hoạt động (Phụ lục 4):
-                      </span>
-                      <div className="flex items-center space-x-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setLayoutFormat('table')}
-                          className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-all ${
-                            layoutFormat === 'table' 
-                              ? 'bg-blue-900 text-white shadow-2xs' 
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }`}
-                        >
-                          Kẻ bảng 2 cột chuẩn
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLayoutFormat('no_table')}
-                          className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-all ${
-                            layoutFormat === 'no_table' 
-                              ? 'bg-blue-900 text-white shadow-2xs' 
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }`}
-                        >
-                          Không kẻ bảng (4 mục a,b,c,d)
-                        </button>
-                      </div>
-                    </div>
-
                     {/* Quy chuẩn Bộ GD&ĐT Banner */}
                     <div className="p-2.5 bg-blue-50/60 rounded-xl border border-blue-100 text-[10.5px] text-blue-900/90 leading-relaxed space-y-1">
                       <div className="font-bold text-blue-950 flex items-center text-xs">
@@ -615,12 +596,61 @@ const App: React.FC = () => {
                         <li><b>Xây dựng theo bài:</b> Không ghi ngày soạn, ngày giảng; Thứ tự tiết ghi theo Phụ lục 3 sau hoạt động đầu tiên.</li>
                         <li><b>Mục tiêu:</b> 1. Kiến thức, 2. Năng lực (Không ghi NL chung; Chỉ có NL đặc thù & NLS kèm chỉ báo), 3. Phẩm chất.</li>
                         <li><b>Thiết bị & Học liệu:</b> Chuẩn Thông tư 38/BGDĐT, chỉ thêm Ti vi vào Phụ lục 4.</li>
-                        <li><b>Tiến trình:</b> Bảng 2 cột (Tổ chức thực hiện | Sản phẩm) ngay sau mục b) Nội dung; Bỏ 2 mục c, d phía trên bảng; Tranh ảnh, hình vẽ học liệu đặt tại cột Sản phẩm.</li>
+                        <li><b>Tiến trình:</b> {layoutFormat === 'no_table' ? 'Không chia cột — trình bày nối tiếp 4 mục (a, b, c, d).' : 'Bảng 2 cột (Tổ chức thực hiện | Sản phẩm) ngay sau mục b) Nội dung; Bỏ 2 mục c, d phía trên bảng; Tranh ảnh, hình vẽ học liệu đặt tại cột Sản phẩm.'}</li>
                         <li><b>Bảo toàn hình vẽ & công thức toán:</b> Nhận diện 100% hình vẽ và công thức toán học giống SGK.</li>
                       </ul>
                     </div>
                   </div>
                 )}
+
+                {/* Thanh chọn Chế độ đầu ra giáo án — Luôn hiển thị để Thầy/Cô chọn 2 cột hoặc Không chia cột */}
+                <div className="px-4 py-3 bg-slate-50/70 border-t border-slate-200 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 flex items-center">
+                      <span className="w-2 h-2 rounded-full bg-blue-900 mr-2"></span>
+                      Chế độ bố cục đầu ra giáo án (Tiến trình dạy học):
+                    </span>
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-900 border border-blue-200/70">
+                      {layoutFormat === 'no_table' ? 'Không chia cột (1 luồng)' : 'Bảng 2 cột chuẩn'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleChangeLayoutFormat('table')}
+                      className={`flex items-start p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        layoutFormat === 'table'
+                          ? 'border-blue-900 bg-blue-50/80 shadow-2xs'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div className={`w-4 h-4 rounded-full border flex items-center justify-center mr-2.5 mt-0.5 shrink-0 ${layoutFormat === 'table' ? 'bg-blue-900 border-blue-900' : 'bg-white border-slate-300'}`}>
+                        {layoutFormat === 'table' && <Check className="text-white w-2.5 h-2.5 stroke-[3]" />}
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-800">Giáo án 2 cột (Kẻ bảng chuẩn)</span>
+                        <span className="block text-[10.5px] text-slate-500 mt-0.5 leading-tight">Chia 2 cột: Tổ chức thực hiện | Sản phẩm</span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeLayoutFormat('no_table')}
+                      className={`flex items-start p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        layoutFormat === 'no_table'
+                          ? 'border-blue-900 bg-blue-50/80 shadow-2xs'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div className={`w-4 h-4 rounded-full border flex items-center justify-center mr-2.5 mt-0.5 shrink-0 ${layoutFormat === 'no_table' ? 'bg-blue-900 border-blue-900' : 'bg-white border-slate-300'}`}>
+                        {layoutFormat === 'no_table' && <Check className="text-white w-2.5 h-2.5 stroke-[3]" />}
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-800">Không chia cột (1 luồng liền mạch)</span>
+                        <span className="block text-[10.5px] text-slate-500 mt-0.5 leading-tight">Không kẻ cột bảng; trình bày nối tiếp a, b, c, d (Bước 1–4)</span>
+                      </div>
+                    </button>
+                  </div>
+                </div>
             </div>
 
             {/* Mode Selection Tabs */}
@@ -834,6 +864,7 @@ const App: React.FC = () => {
               onReset={handleReset} 
               teacherInfo={teacherInfo}
               layoutFormat={layoutFormat}
+              onChangeLayoutFormat={handleChangeLayoutFormat}
            />
         </div>
       </main>

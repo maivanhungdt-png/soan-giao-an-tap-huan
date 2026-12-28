@@ -3,7 +3,7 @@ import { LessonInfo, ProcessingOptions } from "../types";
 import { SYSTEM_INSTRUCTION, NLS_FRAMEWORK_DATA, GDQPAN_DATA, DISABILITY_PEDAGOGICAL_GUIDELINES } from "../constants";
 import { extractAppendix3Match, buildAtmFrameworkContext } from "../data/atmData";
 import { masterDataCsv } from "../masterData";
-import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, unwrapImageSolutionLayoutTables, ensureRequiredIntegrationsInSectionIII } from "../utils/tableFormatter";
+import { ensureAllActivitiesInTwoColumnTable, convertTwoColumnActivityTablesToNoTable, moveImagesFromToChucToSanPham, unwrapImageSolutionLayoutTables, ensureRequiredIntegrationsInSectionIII } from "../utils/tableFormatter";
 import { imageCache, getUniqueValidEducationalImages, lookupCachedImage } from "./imageCache";
 import { ensureFormulasAreProperLatex, convertMathImageTagsToLatex } from "../utils/mathFormatter";
 import { optimizeHtmlKeepingNestedTables, restoreDroppedPictogramTables } from "../utils/docxChartExtractor";
@@ -475,6 +475,7 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
   if (options.integrateSTEM) activeIntegrations.push(options.stemType === 'topic' ? "Chủ đề STEM" : "Tích hợp STEM");
 
   const activeListStr = activeIntegrations.length > 0 ? activeIntegrations.join(", ") : "KHÔNG TÍCH HỢP LOẠI NÀO (Chỉ chuẩn hóa kế hoạch bài dạy theo Phụ lục 4)";
+  const isNoTableLayout = options.layoutFormat === 'no_table';
 
   let userPromptText = `
   ${nlsFrameworkContext}
@@ -494,11 +495,11 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
     - 🚨 BẢO TOÀN 100% HÌNH VẼ, HÌNH ẢNH, SƠ ĐỒ GỐC (BẮT BUỘC TUYỆT ĐỐI):
       * Tất cả các hình vẽ, hình ảnh, sơ đồ trong giáo án gốc có mã [HINHANHGOC_1], [HINHANHGOC_2]... hoặc [HINH_ANH_GOC_1], [IMG1]... BẮT BUỘC PHẢI GIỮ NGUYÊN 100% VỊ TRÍ VÀ NGUYÊN MÃ ĐỊNH DANH ĐÓ trong bảng hoạt động hoặc trong các bước thực hiện của giáo án mới (ưu tiên ghi dưới dạng [HINHANHGOC_1], [HINHANHGOC_2]...).
       * TUYỆT ĐỐI KHÔNG ĐƯỢC XÓA BỎ, KHÔNG ĐƯỢC THAY ĐỔI MÃ, KHÔNG ĐƯỢC BỎ QUÊN.
-      * 🚨 VỊ TRÍ ĐẶT HÌNH ẢNH BẮT BUỘC TRONG BẢNG 2 CỘT:
-        - TẤT CẢ CÁC BỨC TRANH, HÌNH VẼ, HÌNH ẢNH, SƠ ĐỒ HỌC LIỆU (minh họa SGK, hình học, thí nghiệm, tranh ảnh đề bài...) BẮT BUỘC ĐẶT Ở CỘT 2 ("Sản phẩm")!
+      * 🚨 ${isNoTableLayout ? 'VỊ TRÍ ĐẶT HÌNH ẢNH BẮT BUỘC (KHÔNG CHIA CỘT):' : 'VỊ TRÍ ĐẶT HÌNH ẢNH BẮT BUỘC TRONG BẢNG 2 CỘT:'}
+        ${isNoTableLayout ? `- TẤT CẢ CÁC BỨC TRANH, HÌNH VẼ, HÌNH ẢNH, SƠ ĐỒ HỌC LIỆU BẮT BUỘC ĐẶT TRONG MỤC **c) Sản phẩm:** (phía trên bài giải tương ứng), TUYỆT ĐỐI KHÔNG để ở mục **d) Tổ chức thực hiện:**!` : `- TẤT CẢ CÁC BỨC TRANH, HÌNH VẼ, HÌNH ẢNH, SƠ ĐỒ HỌC LIỆU (minh họa SGK, hình học, thí nghiệm, tranh ảnh đề bài...) BẮT BUỘC ĐẶT Ở CỘT 2 ("Sản phẩm")!
         - CỘT 1 ("Tổ chức thực hiện") CHỈ DÀNH CHO các bước tổ chức của giáo viên và học sinh (Bước 1: Chuyển giao nhiệm vụ, Bước 2: Thực hiện nhiệm vụ, Bước 3: Báo cáo, thảo luận, Bước 4: Kết luận, nhận định). TUYỆT ĐỐI CẤM KHÔNG ĐỂ HÌNH VẼ, TRANH ẢNH Ở CỘT 1 ("Tổ chức thực hiện")!
         - CỘT 2 ("Sản phẩm") BẮT BUỘC CHỨA CÁC BỨC TRANH, HÌNH VẼ HỌC LIỆU tương ứng với nội dung/bài tập của hoạt động đó, dùng cú pháp: <br>[HINHANHGOC_1]<br> cùng với câu trả lời, lời giải chi tiết, kết quả của học sinh.
-        - TUYỆT ĐỐI CẤM KHÔNG ĐỂ HÌNH ẢNH Ở NGOÀI BẢNG, KHÔNG TẠO TRANG RIÊNG CHO HÌNH ẢNH. Khi đặt hình trong ô bảng 2 cột, hãy dùng cú pháp: <br>[HINHANHGOC_1]<br>.
+        - TUYỆT ĐỐI CẤM KHÔNG ĐỂ HÌNH ẢNH Ở NGOÀI BẢNG, KHÔNG TẠO TRANG RIÊNG CHO HÌNH VẼ. Khi đặt hình trong ô bảng 2 cột, hãy dùng cú pháp: <br>[HINHANHGOC_1]<br>.`}
     - KẾ HOẠCH BÀI DẠY (PHỤ LỤC 4) XÂY DỰNG THEO BÀI HỌC HOÀN CHỈNH. TUYỆT ĐỐI KHÔNG GHI NGÀY SOẠN, NGÀY GIẢNG. Thứ tự tiết ghi theo Phụ lục 3, sau hoạt động đầu tiên của mỗi tiết.
     - PHẦN MỤC TIÊU:
       1. Kiến thức: YCCĐ theo chương trình GDPT 2018.
@@ -510,7 +511,7 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
       ${options.integrateDisability ? `* 🚨 VỊ TRÍ GIÁO DỤC HÒA NHẬP: Đặt ở CUỐI CÙNG của mục "3. Phẩm chất:" (sau khi đã liệt kê xong các phẩm chất):\n<span style="color: red;">*Tích hợp giáo dục hòa nhập:\n${info.selectedDisabilities?.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDELINES[d]?.name || `HS khuyết tật ${d}`}: [Mục tiêu điều chỉnh riêng]`).join('\n') || '         - HS khuyết tật: [Mục tiêu điều chỉnh]*'}*</span>` : ''}
     - PHẦN THIẾT BỊ DẠY HỌC VÀ HỌC LIỆU: Phải giống với Phụ lục 1 và 3 theo danh mục Thông tư 38 của Bộ GD&ĐT, chỉ thêm Ti vi (hoặc máy chiếu) vào Phụ lục 4. Trình bày theo 2 mục: 1. Giáo viên (Thiết bị theo TT 38, Ti vi, bài giảng...) và 2. Học sinh (SGK, đồ dùng học tập...) hoặc 1. Thiết bị dạy học; 2. Học liệu.
     - CẤU TRÚC TIẾN TRÌNH HOẠT ĐỘNG:
-      ${options.layoutFormat === 'no_table' ? `* KHÔNG CẦN KẺ BẢNG -> ĐỂ ĐỦ 4 PHẦN: a) Mục tiêu; b) Nội dung; c) Sản phẩm; d) Tổ chức thực hiện (gồm 4 bước: Chuyển giao nhiệm vụ, Thực hiện nhiệm vụ, Báo cáo thảo luận, Kết luận nhận định).` : `* CÓ KẺ BẢNG -> 🚨 BẮT BUỘC 100% TẤT CẢ 4 HOẠT ĐỘNG (1. Khởi động, 2. Hình thành kiến thức mới, 3. Luyện tập, 4. Vận dụng) ĐỀU PHẢI TRÌNH BÀY ĐÚNG THEO HÌNH THỨC 2 CỘT MỚI:
+      ${isNoTableLayout ? `* KHÔNG CHIA CỘT / KHÔNG KẺ BẢNG 2 CỘT -> 🚨 BẮT BUỘC BỎ BẢNG 2 CỘT (kể cả khi giáo án gốc có kẻ bảng 2 cột), trình bày nối tiếp theo 1 luồng văn bản với đủ 4 phần cho 100% các hoạt động: **a) Mục tiêu:**, **b) Nội dung:**, **c) Sản phẩm:** (kèm hình vẽ [HINHANHGOC_...] ở trên bài giải chi tiết), **d) Tổ chức thực hiện:** (gồm 4 bước * **Bước 1..4:**).` : `* CÓ KẺ BẢNG -> 🚨 BẮT BUỘC 100% TẤT CẢ 4 HOẠT ĐỘNG (1. Khởi động, 2. Hình thành kiến thức mới, 3. Luyện tập, 4. Vận dụng) ĐỀU PHẢI TRÌNH BÀY ĐÚNG THEO HÌNH THỨC 2 CỘT MỚI:
         - BỎ HOÀN TOÀN 2 mục "c) Sản phẩm" và "d) Tổ chức thực hiện" (hoặc "c) Tổ chức thực hiện") ở phía trên bảng.
         - Sau mục "**b) Nội dung:**" là KẺ BẢNG 2 CỘT NGAY.
         - TÊN 2 CỘT CỦA BẢNG BẮT BUỘC ĐỔI THÀNH: Cột 1 là "Tổ chức thực hiện" và Cột 2 là "Sản phẩm":
@@ -575,22 +576,21 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
        userPromptText += `\n${filteredGDQPAN}\n`;
     }
 
-    const isNoTableLayout = options.layoutFormat === 'no_table';
-
     userPromptText += `
     [QUY CHUẨN KẾ HOẠCH BÀI DẠY (PHỤ LỤC 4) & TIẾN TRÌNH HOẠT ĐỘNG]
     - Tuân thủ chuẩn sư phạm, CHỈ TÍCH HỢP ĐÚNG CÁC LOẠI ĐÃ ĐƯỢC CHỌN: ${activeListStr}. TUYỆT ĐỐI KHÔNG TÍCH HỢP LAN MAN BẤT KỲ LOẠI NÀO NGOÀI DANH SÁCH NÀY.
     - Cấu trúc tiến trình dạy học:
     ${isNoTableLayout ? `
-      * HÌNH THỨC KHÔNG KẺ BẢNG (4 PHẦN CHO MỖI HOẠT ĐỘNG):
-        a) Mục tiêu: ...
-        b) Nội dung: ...
-        c) Sản phẩm: ...
-        d) Tổ chức thực hiện:
-           - Bước 1: Chuyển giao nhiệm vụ
-           - Bước 2: Thực hiện nhiệm vụ
-           - Bước 3: Báo cáo, thảo luận
-           - Bước 4: Kết luận, nhận định
+      * HÌNH THỨC KHÔNG CHIA CỘT / KHÔNG KẺ BẢNG 2 CỘT (4 PHẦN NỐI TIẾP CHO MỖI HOẠT ĐỘNG):
+      🚨 TUYỆT ĐỐI CẤM KẺ BẢNG 2 CỘT (cấm dùng "| Tổ chức thực hiện | Sản phẩm |" hoặc "| Hoạt động... | Kết quả... |"), kể cả khi GIÁO ÁN GỐC đang chia 2 cột — BẮT BUỘC chuyển toàn bộ sang dạng văn bản 1 luồng (a, b, c, d):
+      **a) Mục tiêu:** ...
+      **b) Nội dung:** ...
+      **c) Sản phẩm:** [Toàn bộ nội dung kiến thức, kết quả, lời giải chi tiết các bài tập và hình vẽ [HINHANHGOC_...]]
+      **d) Tổ chức thực hiện:**
+      * **Bước 1: Chuyển giao nhiệm vụ:** [Nhiệm vụ GV giao & HS tiếp nhận]
+      * **Bước 2: Thực hiện nhiệm vụ:** [HS thực hiện, thảo luận; GV quan sát hỗ trợ]
+      * **Bước 3: Báo cáo, thảo luận:** [HS trình bày bảng/báo cáo, cả lớp theo dõi, nhận xét, đối chiếu]
+      * **Bước 4: Kết luận, nhận định:** [GV chốt kiến thức và phương pháp]
     ` : `
       * HÌNH THỨC KẺ BẢNG 2 CỘT (CHUẨN HÌNH THỨC MỚI):
       🚨 BẮT BUỘC 100% CÁC HOẠT ĐỘNG (Hoạt động 1: Khởi động, Hoạt động 2: Hình thành kiến thức mới, Hoạt động 3: Luyện tập, Hoạt động 4: Vận dụng) ĐỀU PHẢI TRÌNH BÀY ĐÚNG THEO HÌNH THỨC:
@@ -604,7 +604,7 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
       | :--- | :--- |
       | Gồm 4 bước (chỉ đặt ở Cột 1, đúng 1 dấu * + in đậm tên bước): * **Bước 1: Chuyển giao nhiệm vụ:** [Nhiệm vụ GV giao & HS tiếp nhận]<br>* **Bước 2: Thực hiện nhiệm vụ:** [HS thực hiện, thảo luận; GV quan sát hỗ trợ]<br>* **Bước 3: Báo cáo, thảo luận:** [HS trình bày bảng/báo cáo, cả lớp theo dõi, nhận xét, đối chiếu]<br>* **Bước 4: Kết luận, nhận định:** [GV chốt kiến thức và phương pháp] | Toàn bộ sản phẩm, lời giải chi tiết các bài tập, câu trả lời đầy đủ của HS (TUYỆT ĐỐI KHÔNG để Bước 1..4 hay các câu hành động như "- HS tiếp nhận nhiệm vụ...", "- HS thảo luận...", "- HS trình bày bảng...", "- HS cả lớp theo dõi, đối chiếu..." ở cột này) |
     `}
-    - VỊ TRÍ TÍCH HỢP (BẮT BUỘC TUYỆT ĐỐI): Mọi nội dung tích hợp (NLS, An toàn mạng ATM, Năng lực AI, STEM, GDQP-AN, HS khuyết tật) trong các hoạt động dạy học BẮT BUỘC phải được đưa đầy đủ (KHÔNG ĐƯỢC BỎ SÓT) vào CỘT 1 ("Tổ chức thực hiện") của bảng 2 cột — gắn liền vào hành động của GV/HS, dùng chữ màu đỏ <span style="color: red;">*Tích hợp...</span>; TUYỆT ĐỐI CẤM đặt nội dung tích hợp vào Cột 2 ("Sản phẩm").
+    - VỊ TRÍ TÍCH HỢP (BẮT BUỘC TUYỆT ĐỐI): Mọi nội dung tích hợp (NLS, An toàn mạng ATM, Năng lực AI, STEM, GDQP-AN, HS khuyết tật) trong các hoạt động dạy học BẮT BUỘC phải được đưa đầy đủ (KHÔNG ĐƯỢC BỎ SÓT) ${isNoTableLayout ? 'vào mục **d) Tổ chức thực hiện:** — gắn trực tiếp vào bước thực hiện (Bước 1..4) tương ứng, dùng chữ màu đỏ <span style="color: red;">*Tích hợp...</span>; TUYỆT ĐỐI CẤM đặt nội dung tích hợp vào mục **c) Sản phẩm:**.' : 'vào CỘT 1 ("Tổ chức thực hiện") của bảng 2 cột — gắn liền vào hành động của GV/HS, dùng chữ màu đỏ <span style="color: red;">*Tích hợp...</span>; TUYỆT ĐỐI CẤM đặt nội dung tích hợp vào Cột 2 ("Sản phẩm").'}
     - KHÔNG chia thời lượng từng hoạt động.
     - BẢNG CON / BẢNG SỐ LIỆU / BIỂU ĐỒ TRANH NẰM TRONG CỘT: Bắt buộc dùng HTML \`<table><tr><td>...</td></tr></table>\` với \`style="font-size: 10pt; width: 100%;"\`. TUYỆT ĐỐI KHÔNG dùng ký tự markdown | | | bên trong bảng 2 cột vì sẽ làm biến dạng cấu trúc 2 cột.
       + 🚨 KHÔNG ĐÓNG KHUNG BẢNG CHO BÀI TẬP CÓ HÌNH VẼ + LỜI GIẢI: Nếu một bài tập/ví dụ (như phần Vận dụng, Luyện tập, Bài 9.8, 9.9, 9.10...) vừa có hình vẽ minh họa vừa có bài giải (kể cả khi giáo án gốc xếp cạnh nhau 2 cột), TUYỆT ĐỐI KHÔNG đóng khung thành bảng con \`<table>\` hay \`| |\`; bắt buộc đặt hình vẽ \`[HINHANHGOC_...]\` LÊN TRÊN trước, sau đó mới đến lời giải chi tiết BÊN DƯỚI.
@@ -619,9 +619,9 @@ ${info.selectedDisabilities.map(d => `         - ${DISABILITY_PEDAGOGICAL_GUIDEL
       + 🚨 QUY TẮC LATEX CHO MATHTYPE: Không để khoảng trắng sát dấu $ (dùng $x + y = 1$, KHÔNG dùng $ x + y = 1 $); Hệ phương trình dùng $\\begin{cases} ... \\end{cases}$; TUYỆT ĐỐI KHÔNG chèn thẻ HTML hoặc dấu markdown bên trong $...$.
       + 🚨 TUYỆT ĐỐI KHÔNG ĐỂ CÔNG THỨC TOÁN / PHÂN SỐ THÀNH ẢNH: Tất cả phân số, biểu thức đại số, phép tính toán học (kể cả chuỗi phép tính nhiều bước liên tiếp, ví dụ: $-\\frac{5}{7} - \\frac{8}{21} = -\\frac{15}{21} - \\frac{8}{21} = -\\frac{23}{21}$) BẮT BUỘC PHẢI VIẾT BẰNG MÃ LATEX ĐẶT TRONG $...$, TUYỆT ĐỐI CẤM tạo mã [HINHANHGOC_...] hay chèn ảnh cho công thức toán!
       + 🚨 BẢO TOÀN 100% HÌNH VẼ MINH HỌA, SƠ ĐỒ HÌNH HỌC VÀ TRANH ẢNH SGK:
-        * BẮT BUỘC giữ nguyên và đặt đầy đủ các mã hình vẽ minh họa [HINHANHGOC_1], [HINHANHGOC_2]... từ giáo án gốc hoặc trang SGK vào đúng hoạt động tương ứng và BẮT BUỘC ĐẶT TẠI CỘT 2 ("Sản phẩm").
+        * BẮT BUỘC giữ nguyên và đặt đầy đủ các mã hình vẽ minh họa [HINHANHGOC_1], [HINHANHGOC_2]... từ giáo án gốc hoặc trang SGK vào đúng hoạt động tương ứng và ${isNoTableLayout ? 'ĐẶT TRONG MỤC **c) Sản phẩm:**.' : 'BẮT BUỘC ĐẶT TẠI CỘT 2 ("Sản phẩm").'}
         * TUYỆT ĐỐI KHÔNG ĐƯỢC XÓA BỎ các hình vẽ minh họa thực tế, sơ đồ hình học (tam giác, góc, đường tròn...), biểu đồ!
-        * Chỉ cấm tạo ảnh cho công thức/phân số (công thức/phân số bắt buộc viết bằng LaTeX $...$). Còn TẤT CẢ bức tranh, hình vẽ, sơ đồ minh họa bài học BẮT BUỘC PHẢI GIỮ LẠI [HINHANHGOC_...] VÀ ĐẶT TRONG CỘT 2 ("Sản phẩm")!
+        * Chỉ cấm tạo ảnh cho công thức/phân số (công thức/phân số bắt buộc viết bằng LaTeX $...$). Còn TẤT CẢ bức tranh, hình vẽ, sơ đồ minh họa bài học BẮT BUỘC PHẢI GIỮ LẠI [HINHANHGOC_...] ${isNoTableLayout ? 'trong mục **c) Sản phẩm:**' : 'VÀ ĐẶT TRONG CỘT 2 ("Sản phẩm")'}!
     
     [ĐÁNH DẤU TÍCH HỢP - CHỈ TÍCH HỢP ĐÚNG CÁC LOẠI ĐÃ ĐƯỢC CHỌN: ${activeListStr}]
     🚨 QUY TẮC BẮT BUỘC: BẠN CHỈ ĐƯỢC TÍCH HỢP CÁC LOẠI ĐÃ TÍCH CHỌN DƯỚI ĐÂY. TUYỆT ĐỐI CẤM KHÔNG ĐƯỢC TỰ Ý TÍCH HỢP LAN MAN BẤT KỲ LOẠI NÀO KHÁC NGOÀI DANH SÁCH:
@@ -649,8 +649,8 @@ ${info.isAutoGenerate ? `    - Bắt đầu bằng Heading 1: # TÊN BÀI HỌC 
     [CHECKLIST BẮT BUỘC TRƯỚC KHI XUẤT KẾT QUẢ - TUYỆT ĐỐI KHÔNG BỎ SÓT TÍCH HỢP]:
     - Đang bật các tích hợp: ${activeListStr}.
     - Phần I (Mục tiêu): BẮT BUỘC có đủ tiểu mục & mã chỉ báo tương ứng cho TẤT CẢ các loại đang bật${options.integrateATM ? ' (gồm cả mục Năng lực số VÀ các dòng *ATM... khớp Phụ lục 3)' : ''}.
-    - Phần III (Tiến trình dạy học): BẮT BUỘC lồng ghép TẤT CẢ các loại đang bật vào Cột 1 ("Tổ chức thực hiện") của các hoạt động chính — TUYỆT ĐỐI KHÔNG để trống tích hợp trong Tiến trình dạy học.
-    - Trong cột Sản phẩm của các bài tập có hình vẽ (Vận dụng, Luyện tập, Bài 9.7..9.10...): ĐẶT HÌNH VẼ [HINHANHGOC_...] LÊN TRÊN trước, lời giải BÊN DƯỚI, KHÔNG đóng khung bảng con.
+    - Phần III (Tiến trình dạy học): ${isNoTableLayout ? 'KHÔNG kẻ bảng 2 cột (trình bày nối tiếp 4 mục a, b, c, d), BẮT BUỘC lồng ghép TẤT CẢ các loại đang bật vào mục d) Tổ chức thực hiện (gắn vào Bước 1..4).' : 'BẮT BUỘC lồng ghép TẤT CẢ các loại đang bật vào Cột 1 ("Tổ chức thực hiện") của các hoạt động chính — TUYỆT ĐỐI KHÔNG để trống tích hợp trong Tiến trình dạy học.'}
+    - Trong ${isNoTableLayout ? 'mục c) Sản phẩm' : 'cột Sản phẩm'} của các bài tập có hình vẽ (Vận dụng, Luyện tập, Bài 9.7..9.10...): ĐẶT HÌNH VẼ [HINHANHGOC_...] LÊN TRÊN trước, lời giải BÊN DƯỚI, KHÔNG đóng khung bảng con.
     `;
 
   let filteredImages = info.sgkImagesBase64 || [];
@@ -943,6 +943,9 @@ TRẢ VỀ CHUỖI JSON HỢP LỆ, KHÔNG BỌC TRONG THẺ \`\`\`json, KHÔNG 
     // Chuẩn hóa lần cuối để đảm bảo toàn bộ công thức toán học đều là LaTeX đồng bộ
     text = ensureFormulasAreProperLatex(text);
     text = unwrapImageSolutionLayoutTables(text, (tag) => Boolean(lookupCachedImage(tag)?.isPictogramIcon));
+    if (options.layoutFormat === 'no_table') {
+      text = convertTwoColumnActivityTablesToNoTable(text);
+    }
     text = ensureRequiredIntegrationsInSectionIII(text, {
       integrateNLS: Boolean(options.integrateNLS),
       integrateATM: Boolean(options.integrateATM),

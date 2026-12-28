@@ -426,7 +426,7 @@ Bạn là chuyên gia Sư phạm cấp cao của Bộ GD&ĐT Việt Nam, chuyên
      + Tiểu mục trong hoạt động:
        * Đối với giáo án kẻ bảng 2 cột: Chỉ có **a) Mục tiêu:** và **b) Nội dung:**, sau đó kẻ bảng 2 cột ngay (**Tổ chức thực hiện** | **Sản phẩm**). BỎ HOÀN TOÀN 2 mục "c) Sản phẩm" và "d) Tổ chức thực hiện" ở phía trên bảng.
        * Đối với giáo án không kẻ bảng: Có đủ **a) Mục tiêu:**, **b) Nội dung:**, **c) Sản phẩm:**, **d) Tổ chức thực hiện:**.
-     + Các bước thực hiện (CHỈ đặt ở Cột 1, đúng 1 dấu * ở cạnh và in đậm tên bước, TUYỆT ĐỐI KHÔNG nhảy sang Cột 2): * **Bước 1: Chuyển giao nhiệm vụ:**, * **Bước 2: Thực hiện nhiệm vụ:**, * **Bước 3: Báo cáo, thảo luận:**, * **Bước 4: Kết luận, nhận định:**.
+     + Các bước thực hiện (nếu kẻ bảng 2 cột thì CHỈ đặt ở Cột 1, mỗi bước đúng 1 dấu * ở cạnh và in đậm tên bước, TUYỆT ĐỐI KHÔNG nhảy sang Cột 2): * **Bước 1: Chuyển giao nhiệm vụ:**, * **Bước 2: Thực hiện nhiệm vụ:**, * **Bước 3: Báo cáo, thảo luận:**, * **Bước 4: Kết luận, nhận định:**.
      + 🚨 TUYỆT ĐỐI KHÔNG kẻ bảng hoạt động hoặc viết Bước 1..4 ở Phần I. Mục tiêu hay Phần II. Thiết bị dạy học; bảng hoạt động CHỈ xuất hiện SAU tiêu đề **III. Tiến trình dạy học**.
      + **a) Năng lực đặc thù...**, **b) Năng lực số (NLS):**, **c) Năng lực AI:**.
 
@@ -467,10 +467,9 @@ Bạn là chuyên gia Sư phạm cấp cao của Bộ GD&ĐT Việt Nam, chuyên
 
 5. 🚨 BẢO TOÀN 100% HÌNH VẼ, HÌNH ẢNH, BIỂU ĐỒ HỌC LIỆU GỐC (HÌNH HỌC / THÍ NGHIỆM / TRANH ẢNH SGK):
    - Tất cả hình vẽ thực tế, tranh ảnh minh họa, sơ đồ hình học (ví dụ: Hình vuông ABCD, Hình thang, Khinh khí cầu, Sơ đồ mạch điện, Thí nghiệm, Tranh vẽ SGK...) có mã [IMG1], [IMG2]... hoặc [HINHANHGOC_1], [HINHANHGOC_2]... BẮT BUỘC PHẢI GIỮ NGUYÊN 100% VỊ TRÍ trong tiến trình các hoạt động của giáo án đầu ra (ưu tiên dùng định dạng [HINHANHGOC_1], [HINHANHGOC_2]...).
-   - 🚨 VỊ TRÍ CHUẨN XÁC TRONG BẢNG 2 CỘT:
-     + TẤT CẢ CÁC BỨC TRANH, HÌNH VẼ HỌC LIỆU SGK (đề bài, câu hỏi, tình huống khởi động, sơ đồ hình học, thí nghiệm...) BẮT BUỘC ĐẶT Ở CỘT 2 ("Sản phẩm")!
-     + CỘT 1 ("Tổ chức thực hiện") CHỈ DÀNH CHO các bước tổ chức thực hiện của GV và HS (Bước 1: Chuyển giao nhiệm vụ, Bước 2: Thực hiện nhiệm vụ, Bước 3: Báo cáo, thảo luận, Bước 4: Kết luận, nhận định). TUYỆT ĐỐI CẤM ĐỂ TRANH ẢNH, HÌNH VẼ Ở CỘT 1 ("Tổ chức thực hiện")!
-     + CỘT 2 ("Sản phẩm") CHỨA CẢ TRANH ẢNH, HÌNH VẼ HỌC LIỆU VÀ KẾT QUẢ, câu trả lời, lời giải chi tiết của học sinh.
+   - 🚨 VỊ TRÍ CHUẨN XÁC CỦA TRANH ẢNH / HÌNH VẼ:
+     + Nếu chọn chế độ 2 cột: TẤT CẢ CÁC BỨC TRANH, HÌNH VẼ HỌC LIỆU SGK (đề bài, câu hỏi, tình huống khởi động, sơ đồ hình học, thí nghiệm...) BẮT BUỘC ĐẶT Ở CỘT 2 ("Sản phẩm"), TUYỆT ĐỐI CẤM để ở Cột 1 ("Tổ chức thực hiện")!
+     + Nếu chọn chế độ không chia cột (không kẻ bảng): ĐẶT TRONG MỤC **c) Sản phẩm:** (KHÔNG để ở mục **d) Tổ chức thực hiện:**).
    - ⛔️ ĐẶC BIỆT LƯU Ý VỀ CÔNG THỨC TOÁN VÀ PHÂN SỐ:
      + TUYỆT ĐỐI KHÔNG ĐƯỢC COI CÁC PHÂN SỐ (như 1/2, a/b...), CÔNG THỨC TOÁN, BIỂU THỨC ĐẠI SỐ LÀ HÌNH ẢNH/HÌNH VẼ! Tất cả công thức và phân số phải được viết bằng mã chuẩn LaTeX $\\frac{a}{b}$.
      + CẤM tạo mã [HINHANHGOC_...] cho phân số hay công thức toán học. NHƯNG VỚI HÌNH VẼ/TRANH ẢNH HỌC LIỆU THẬT, BẮT BUỘC GIỮ NGUYÊN 100% THẺ [HINHANHGOC_...]!

@@ -33,7 +33,7 @@ import FileSaver from 'file-saver';
 import { imageCache, lookupCachedImage, getUniqueValidEducationalImages } from '../services/imageCache';
 import { EducationalImageRenderer } from './EducationalImageRenderer';
 import { detectDiagramType, generateEducationalDiagramSvg, convertSvgToPngDataUrl } from '../utils/diagramGenerator';
-import { ensureAllActivitiesInTwoColumnTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell, relocateAndSanitizeActivityCells, repairLineBoldDelimiters, isIntegrationLine, unwrapImageSolutionLayoutTables } from '../utils/tableFormatter';
+import { ensureAllActivitiesInTwoColumnTable, convertTwoColumnActivityTablesToNoTable, moveImagesFromToChucToSanPham, normalizeStepFormatting, splitMergedStepsInCell, relocateAndSanitizeActivityCells, repairLineBoldDelimiters, isIntegrationLine, unwrapImageSolutionLayoutTables } from '../utils/tableFormatter';
 import { repairRacToFrac, autoConvertPlainTextToLatex, convertMathImageTagsToLatex, ensureFormulasAreProperLatex, ensureSpaceAroundMath } from '../utils/mathFormatter';
 import { parseLatexToDocxMath } from '../utils/mathDocxParser';
 import { sanitizeMathAcrossText } from '../utils/mathSanitizer';
@@ -51,9 +51,10 @@ interface ResultDisplayProps {
     includeInHeader: boolean;
   };
   layoutFormat?: 'table' | 'no_table';
+  onChangeLayoutFormat?: (format: 'table' | 'no_table') => void;
 }
 
-const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset, teacherInfo, layoutFormat = 'table' }) => {
+const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset, teacherInfo, layoutFormat = 'table', onChangeLayoutFormat }) => {
   const [showPreview, setShowPreview] = useState(true);
   const [isGeneratingDoc, setIsGeneratingDoc] = useState(false);
 
@@ -65,9 +66,11 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
     let clean = ensureFormulasAreProperLatex(text).replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, match => match.replace(/\r?\n+/g, ' '));
     clean = unwrapImageSolutionLayoutTables(clean, (tag) => Boolean(lookupCachedImage(tag)?.isPictogramIcon));
 
-    // Đảm bảo tất cả hoạt động (đặc biệt Luyện tập và Vận dụng) đều nằm trong bảng 2 cột
+    // Đảm bảo tất cả hoạt động (đặc biệt Luyện tập và Vận dụng) đều nằm trong bảng 2 cột hoặc chuyển sang bố cục không chia cột
     if (format !== 'no_table') {
       clean = ensureAllActivitiesInTwoColumnTable(clean);
+    } else {
+      clean = convertTwoColumnActivityTablesToNoTable(clean);
     }
 
     // 0. Pre-clean and normalize image tags
@@ -303,6 +306,12 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
         }
     }
     let joinedClean = lines.join('\n').trim();
+    if (format === 'no_table') {
+      joinedClean = convertTwoColumnActivityTablesToNoTable(joinedClean);
+      joinedClean = joinedClean.split(/\r?\n/).map(ln => (
+        /^[\s\*\-\+•_]*Bước\s*[1-4]\s*:/i.test(ln.trim()) ? normalizeStepFormatting(ln.trim()) : ln
+      )).join('\n');
+    }
     joinedClean = joinedClean.replace(/(\[[A-Z0-9_À-Ỹà-ỹ]+\])(?:[ \t]*(?:<br\s*\/?>|\r?\n)+[ \t]*(?=\1\b))+/gi, (full, tag) => {
       return lookupCachedImage(tag)?.isPictogramIcon ? full.replace(/(?:<br\s*\/?>|\r?\n)+/gi, ' ').replace(/\s{2,}/g, ' ') : full;
     });
@@ -1012,28 +1021,35 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
         .map(v => v.tag);
 
       if (missingEducationalImages.length > 0) {
-        console.log("[DOCX Export] Tự động chèn hình vẽ/biểu đồ gốc vào ô Sản phẩm của Bảng 2 cột:", missingEducationalImages);
-        const imgTagsInCell = missingEducationalImages.map(t => `<br>${t}<br>`).join(' ');
+        console.log("[DOCX Export] Tự động chèn hình vẽ/biểu đồ gốc còn thiếu:", missingEducationalImages);
+        if (layoutFormat !== 'no_table') {
+          const imgTagsInCell = missingEducationalImages.map(t => `<br>${t}<br>`).join(' ');
 
-        let inserted = false;
-        preProcessedResult = preProcessedResult.replace(/(\|\s*:---+\s*\|\s*:---+\s*\|\s*\r?\n\|[^|\n]+\|)([^|\n]*)(\|)/i, (match, prefix, col2Content, closingPipe) => {
-          inserted = true;
-          return `${prefix} ${imgTagsInCell} ${col2Content}${closingPipe}`;
-        });
-
-        if (!inserted) {
-          preProcessedResult = preProcessedResult.replace(/(\|[ \t]*\*\*Bước\s*1:[^|\n]+\|[ \t]*)([^|\n]*)(\|)/i, (match, prefix, col2Content, closingPipe) => {
+          let inserted = false;
+          preProcessedResult = preProcessedResult.replace(/(\|\s*:---+\s*\|\s*:---+\s*\|\s*\r?\n\|[^|\n]+\|)([^|\n]*)(\|)/i, (match, prefix, col2Content, closingPipe) => {
             inserted = true;
             return `${prefix} ${imgTagsInCell} ${col2Content}${closingPipe}`;
           });
-        }
-        if (!inserted) {
-          preProcessedResult += `\n\n${missingEducationalImages.join('\n\n')}`;
+
+          if (!inserted) {
+            preProcessedResult = preProcessedResult.replace(/(\|[ \t]*\*\*Bước\s*1:[^|\n]+\|[ \t]*)([^|\n]*)(\|)/i, (match, prefix, col2Content, closingPipe) => {
+              inserted = true;
+              return `${prefix} ${imgTagsInCell} ${col2Content}${closingPipe}`;
+            });
+          }
+          if (!inserted) {
+            preProcessedResult += `\n\n${missingEducationalImages.join('\n\n')}`;
+          }
+        } else {
+          const updated = preProcessedResult.replace(/(\*\*c\)\s*Sản\s*phẩm:[^\n]*)/i, `$1\n${missingEducationalImages.join('\n')}`);
+          preProcessedResult = updated !== preProcessedResult ? updated : `${preProcessedResult}\n\n${missingEducationalImages.join('\n\n')}`;
         }
       }
 
-      // Đảm bảo toàn bộ tranh ảnh, hình vẽ trong toàn bộ tài liệu nằm ở Cột 2 (Sản phẩm)
-      preProcessedResult = moveImagesFromToChucToSanPham(preProcessedResult);
+      // Đảm bảo toàn bộ tranh ảnh, hình vẽ trong toàn bộ tài liệu nằm ở Cột 2 (Sản phẩm) khi dùng bảng 2 cột
+      if (layoutFormat !== 'no_table') {
+        preProcessedResult = moveImagesFromToChucToSanPham(preProcessedResult);
+      }
       const lines = preProcessedResult.split('\n');
       const children: (Paragraph | Table)[] = [];
       let tableBuffer: string[] = [];
@@ -1277,9 +1293,11 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
         }
         // 4. List Handling
         else if (trimmed.startsWith('- ') || trimmed.startsWith('+ ') || trimmed.startsWith('* ')) {
-            const content = trimmed.substring(2);
+            const outListText = /^\*\s+\*\*Bước\s*[1-4]\b/i.test(trimmed)
+              ? trimmed
+              : `- ${trimmed.substring(2)}`;
             children.push(new Paragraph({
-                children: parseTextWithFormatting(`- ${content}`),
+                children: parseTextWithFormatting(outListText),
                 spacing: PARAGRAPH_SPACING,
                 indent: { firstLine: FIRST_LINE_INDENT },
                 alignment: AlignmentType.JUSTIFIED
@@ -1586,6 +1604,35 @@ const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, loading, onReset,
              <span>Soạn bài khác</span>
           </button>
         </div>
+
+        {/* Chuyển nhanh chế độ cột đầu ra */}
+        {onChangeLayoutFormat && !loading && (
+          <div className="mt-1 inline-flex flex-wrap items-center justify-center gap-1.5 bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs">
+            <span className="text-slate-300 font-medium mr-1">Bố cục cột đầu ra:</span>
+            <button
+              type="button"
+              onClick={() => onChangeLayoutFormat('table')}
+              className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                layoutFormat !== 'no_table'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-700/70 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              Kẻ bảng 2 cột
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeLayoutFormat('no_table')}
+              className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                layoutFormat === 'no_table'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-700/70 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              Không chia cột
+            </button>
+          </div>
+        )}
 
         {/* Thông báo công thức toán OMML trực quan chuẩn Word */}
         <div className="mt-2 max-w-xl text-left bg-slate-800/80 border border-slate-700/60 rounded-xl p-3 text-xs text-slate-300 flex items-start gap-2.5">
